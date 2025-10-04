@@ -1,4 +1,4 @@
-# hexprojectgenerator
+# hex project generator
 
 Mini generador de proyectos **Java + Spring Boot** con **arquitectura hexagonal** (puertos y adaptadores). Genera un esqueleto listo para arrancar con un endpoint y una clase de ejemplo.
 
