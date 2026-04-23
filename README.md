@@ -13,6 +13,30 @@ Mini generador de proyectos **Java + Spring Boot** con **arquitectura hexagonal*
 
 ## 🧭 Uso
 
+### Opción 0) Editar una clase y arrancar
+
+Edita esta clase:
+
+`src/main/java/com/ignacioaris/hexprojectgenerator/LocalGeneratorPreset.java`
+
+Y después ejecuta:
+
+```powershell
+mvn spring-boot:run
+```
+
+Ejemplo de configuración:
+
+```java
+public static final boolean ENABLED = true;
+public static final String PROJECT = "DemoHex";
+public static final String GROUP_ID = "com.ignacio.demo";
+public static final String ARTIFACT_ID = "";
+public static final String EXAMPLE = "Greeting";
+```
+
+Si `ARTIFACT_ID` está vacío, se deriva automáticamente desde `PROJECT`.
+
 ### Opción A) Ejecutando el JAR
 
 ```powershell

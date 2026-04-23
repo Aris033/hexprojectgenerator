@@ -20,6 +20,11 @@ public class GenRunner implements CommandLineRunner {
     public void run(String... args) throws Exception {
         Map<String, String> cli = parseArgs(args);
 
+        if (cli.isEmpty() && LocalGeneratorPreset.ENABLED) {
+            cli = presetArgs();
+            System.out.println("Usando configuracion local de LocalGeneratorPreset.");
+        }
+
         // Reglas de entrada
         String project = cli.getOrDefault("project", cli.getOrDefault("p", null));
         if (project == null || project.isBlank()) {
@@ -40,7 +45,7 @@ public class GenRunner implements CommandLineRunner {
         }
 
         var outDir = generator.generate(project, groupId, artifactId, example);
-        System.out.println("\n✅ Proyecto hexagonal generado en: " + outDir.toAbsolutePath());
+        System.out.println("\n Proyecto hexagonal generado en: " + outDir.toAbsolutePath());
         System.out.println("   Copia esa carpeta fuera de 'target' para trabajarla como repo independiente.\n");
     }
 
@@ -72,6 +77,21 @@ public class GenRunner implements CommandLineRunner {
         return out;
     }
 
+    private static Map<String, String> presetArgs() {
+        Map<String, String> out = new LinkedHashMap<>();
+        putIfPresent(out, "project", LocalGeneratorPreset.PROJECT);
+        putIfPresent(out, "groupId", LocalGeneratorPreset.GROUP_ID);
+        putIfPresent(out, "artifactId", LocalGeneratorPreset.ARTIFACT_ID);
+        putIfPresent(out, "example", LocalGeneratorPreset.EXAMPLE);
+        return out;
+    }
+
+    private static void putIfPresent(Map<String, String> out, String key, String value) {
+        if (value != null && !value.isBlank()) {
+            out.put(key, value.trim());
+        }
+    }
+
     static String toKebab(String s) {
         String r = s.toLowerCase(Locale.ROOT)
                 .replaceAll("[^a-z0-9]+", "-")
@@ -87,7 +107,7 @@ public class GenRunner implements CommandLineRunner {
             b.append(Character.toUpperCase(p.charAt(0)))
                     .append(p.substring(1).toLowerCase(Locale.ROOT));
         }
-        String r = b.length() == 0 ? "Example" : b.toString();
+        String r = b.isEmpty() ? "Example" : b.toString();
         if (!Character.isJavaIdentifierStart(r.charAt(0))) r = "X" + r;
         return r;
     }
