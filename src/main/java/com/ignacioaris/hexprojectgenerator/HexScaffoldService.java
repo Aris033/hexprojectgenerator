@@ -26,6 +26,7 @@ public class HexScaffoldService {
         String projectClassName = toUpperCamelPreservingExisting(request.projectName());
         List<ExampleSpec> exampleSpecs = request.exampleSpecs();
         boolean featureMode = exampleSpecs.size() > 1;
+        boolean h2Mode = isH2(request.persistenceMode());
         Path root = request.outputDirectory().resolve(request.artifactId());
         deleteIfExists(root);
         Path mainJava = root.resolve("src/main/java");
@@ -44,18 +45,22 @@ public class HexScaffoldService {
         write(root.resolve(".editorconfig"), editorConfig());
         write(root.resolve("Dockerfile"), dockerfile(request.artifactId()));
         write(root.resolve("README.md"), readme(request, basePackage, featureMode));
-        write(root.resolve("pom.xml"), pomXml(request.groupId(), request.artifactId(), request.projectName()));
-        write(mainRes.resolve("application.yml"), appYaml(request.artifactId()));
+        write(root.resolve("pom.xml"), pomXml(request.groupId(), request.artifactId(), request.projectName(), h2Mode));
+        write(mainRes.resolve("application.yml"), appYaml(request.artifactId(), h2Mode));
+        if (h2Mode) {
+            write(mainRes.resolve("schema.sql"), schemaSql(exampleSpecs));
+            write(mainRes.resolve("data.sql"), dataSql(exampleSpecs));
+        }
         write(pkgBootstrap.resolve("package-info.java"), packageInfo(basePackage + ".bootstrap", "Punto de arranque y configuracion de Spring Boot."));
 
-        write(pkgBootstrap.resolve(projectClassName + "Application.java"), appMain(basePackage, projectClassName));
+        write(pkgBootstrap.resolve(projectClassName + "Application.java"), appMain(basePackage, projectClassName, h2Mode));
         write(testBootstrap.resolve(projectClassName + "ApplicationTests.java"), applicationContextTest(basePackage, projectClassName));
 
         for (ExampleSpec exampleSpec : exampleSpecs) {
             String featureBasePackage = featureMode
                     ? basePackage + ".modules." + toPackage(GenRunner.toKebab(exampleSpec.name()))
                     : basePackage;
-            generateExampleScaffold(mainJava, testJava, basePackage, featureBasePackage, exampleSpec, projectClassName);
+            generateExampleScaffold(mainJava, testJava, basePackage, featureBasePackage, exampleSpec, projectClassName, h2Mode);
         }
 
         return root;
@@ -77,7 +82,8 @@ public class HexScaffoldService {
             String rootBasePackage,
             String featureBasePackage,
             ExampleSpec exampleSpec,
-            String projectClassName
+            String projectClassName,
+            boolean h2Mode
     ) throws IOException {
         String exampleName = exampleSpec.name();
         String exampleRoute = GenRunner.toKebab(exampleName);
@@ -88,6 +94,7 @@ public class HexScaffoldService {
         Path pkgRest = pkg(mainJava, featureBasePackage + ".infrastructure.adapters.in.rest");
         Path pkgRestDto = pkg(mainJava, featureBasePackage + ".infrastructure.adapters.in.rest.dto");
         Path pkgOutMemory = pkg(mainJava, featureBasePackage + ".infrastructure.adapters.out.memory");
+        Path pkgOutJpa = pkg(mainJava, featureBasePackage + ".infrastructure.adapters.out.jpa");
         Path testApplication = pkg(testJava, featureBasePackage + ".application.service");
         Path testRest = pkg(testJava, featureBasePackage + ".infrastructure.adapters.in.rest");
 
@@ -98,6 +105,9 @@ public class HexScaffoldService {
         write(pkgRest.resolve("package-info.java"), packageInfo(featureBasePackage + ".infrastructure.adapters.in.rest", "Expone la API REST y traduce HTTP hacia los casos de uso."));
         write(pkgRestDto.resolve("package-info.java"), packageInfo(featureBasePackage + ".infrastructure.adapters.in.rest.dto", "DTOs de entrada y salida de la API REST."));
         write(pkgOutMemory.resolve("package-info.java"), packageInfo(featureBasePackage + ".infrastructure.adapters.out.memory", "Implementaciones en memoria de los puertos de salida."));
+        if (h2Mode) {
+            write(pkgOutJpa.resolve("package-info.java"), packageInfo(featureBasePackage + ".infrastructure.adapters.out.jpa", "Adaptadores JPA/H2 para persistencia relacional."));
+        }
 
         write(pkgDomain.resolve(exampleName + ".java"), domainEntity(featureBasePackage, exampleSpec));
         write(pkgPortIn.resolve("Create" + exampleName + "Command.java"), createCommand(featureBasePackage, exampleSpec));
@@ -112,7 +122,12 @@ public class HexScaffoldService {
         write(pkgAppService.resolve("Update" + exampleName + "Service.java"), updateService(featureBasePackage, exampleSpec));
         write(pkgAppService.resolve("Get" + exampleName + "ByIdService.java"), getByIdService(featureBasePackage, exampleName));
         write(pkgAppService.resolve("Search" + exampleName + "Service.java"), searchService(featureBasePackage, exampleSpec));
-        write(pkgOutMemory.resolve("InMemory" + exampleName + "Repository.java"), memoryRepository(featureBasePackage, exampleSpec));
+        write(pkgOutMemory.resolve("InMemory" + exampleName + "Repository.java"), memoryRepository(featureBasePackage, exampleSpec, !h2Mode));
+        if (h2Mode) {
+            write(pkgOutJpa.resolve(exampleName + "JpaEntity.java"), jpaEntity(featureBasePackage, exampleSpec));
+            write(pkgOutJpa.resolve("SpringData" + exampleName + "Repository.java"), springDataRepository(featureBasePackage, exampleName));
+            write(pkgOutJpa.resolve(exampleName + "JpaRepositoryAdapter.java"), jpaRepositoryAdapter(featureBasePackage, exampleSpec));
+        }
         write(pkgRestDto.resolve("Create" + exampleName + "Request.java"), createRequest(featureBasePackage, exampleSpec));
         write(pkgRestDto.resolve("Update" + exampleName + "Request.java"), updateRequest(featureBasePackage, exampleSpec));
         write(pkgRestDto.resolve(exampleName + "Response.java"), responseDto(featureBasePackage, exampleSpec));
@@ -356,6 +371,7 @@ public class HexScaffoldService {
                 - Casos de uso y puertos separados por capa.
                 - Adaptadores REST con DTOs.
                 - Repositorios en memoria para pruebas rapidas.
+                - Persistencia configurable en `%s`.
                 - `package-info.java` en los paquetes principales.
 
                 ## Estructura
@@ -382,14 +398,17 @@ public class HexScaffoldService {
 
                 - `artifactId`: `%s`
                 - `groupId`: `%s`
+                - `persistence`: `%s`
                 - entidades de ejemplo: `%s`
                 """.formatted(
                 request.projectName(),
+                request.persistenceMode(),
                 featureMode ? "feature" : "layered",
                 basePackage,
                 endpoints.toString(),
                 request.artifactId(),
                 request.groupId(),
+                request.persistenceMode(),
                 request.exampleSpecs().stream().map(ExampleSpec::name).reduce((a, b) -> a + ", " + b).orElse(""));
     }
 
@@ -401,7 +420,20 @@ public class HexScaffoldService {
      * @param projectName nombre visible del proyecto
      * @return contenido textual del POM
      */
-    private static String pomXml(String groupId, String artifactId, String projectName) {
+    private static String pomXml(String groupId, String artifactId, String projectName, boolean h2Mode) {
+        String persistenceDependencies = h2Mode
+                ? """
+                    <dependency>
+                      <groupId>org.springframework.boot</groupId>
+                      <artifactId>spring-boot-starter-data-jpa</artifactId>
+                    </dependency>
+                    <dependency>
+                      <groupId>com.h2database</groupId>
+                      <artifactId>h2</artifactId>
+                      <scope>runtime</scope>
+                    </dependency>
+                """
+                : "";
         return """
                 <?xml version="1.0" encoding="UTF-8"?>
                 <project xmlns="http://maven.apache.org/POM/4.0.0"
@@ -435,6 +467,7 @@ public class HexScaffoldService {
                       <groupId>org.springframework.boot</groupId>
                       <artifactId>spring-boot-starter-validation</artifactId>
                     </dependency>
+                %s
                     <dependency>
                       <groupId>org.springframework.boot</groupId>
                       <artifactId>spring-boot-starter-test</artifactId>
@@ -451,7 +484,7 @@ public class HexScaffoldService {
                     </plugins>
                   </build>
                 </project>
-                """.formatted(groupId, artifactId, projectName);
+                """.formatted(groupId, artifactId, projectName, persistenceDependencies);
     }
 
     /**
@@ -460,7 +493,36 @@ public class HexScaffoldService {
      * @param artifactId nombre tecnico de la aplicacion
      * @return contenido textual del YAML
      */
-    private static String appYaml(String artifactId) {
+    private static String appYaml(String artifactId, boolean h2Mode) {
+        if (h2Mode) {
+            return """
+                    server:
+                      port: 8080
+                    spring:
+                      application:
+                        name: %s
+                      datasource:
+                        url: jdbc:h2:mem:%s-${random.uuid};MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+                        driver-class-name: org.h2.Driver
+                        username: sa
+                        password:
+                      jpa:
+                        hibernate:
+                          ddl-auto: none
+                        open-in-view: false
+                      sql:
+                        init:
+                          mode: always
+                    logging:
+                      level:
+                        root: INFO
+                    management:
+                      endpoints:
+                        web:
+                          exposure:
+                            include: health,info
+                    """.formatted(artifactId, artifactId.replace('-', '_'));
+        }
         return """
                 server:
                   port: 8080
@@ -849,10 +911,10 @@ public class HexScaffoldService {
      * @param exampleName nombre de la entidad
      * @return contenido textual del repositorio
      */
-    private static String memoryRepository(String basePackage, ExampleSpec exampleSpec) {
+    private static String memoryRepository(String basePackage, ExampleSpec exampleSpec, boolean beanEnabled) {
         String exampleName = exampleSpec.name();
         return "package " + basePackage + ".infrastructure.adapters.out.memory;\n\n"
-                + "import org.springframework.stereotype.Repository;\n"
+                + (beanEnabled ? "import org.springframework.stereotype.Repository;\n" : "")
                 + "import java.util.ArrayList;\n"
                 + "import java.util.Comparator;\n"
                 + "import java.util.List;\n"
@@ -862,7 +924,7 @@ public class HexScaffoldService {
                 + "import " + basePackage + ".application.port.in.Search" + exampleName + "Query;\n"
                 + "import " + basePackage + ".application.port.out." + exampleName + "Repository;\n"
                 + "import " + basePackage + ".domain." + exampleName + ";\n\n"
-                + "@Repository\n"
+                + (beanEnabled ? "@Repository\n" : "")
                 + "public class InMemory" + exampleName + "Repository implements " + exampleName + "Repository {\n\n"
                 + "    private final ConcurrentHashMap<UUID, " + exampleName + "> store = new ConcurrentHashMap<>();\n\n"
                 + "    @Override\n"
@@ -877,6 +939,94 @@ public class HexScaffoldService {
                 + "    @Override\n"
                 + "    public List<" + exampleName + "> search(Search" + exampleName + "Query query) {\n"
                 + "        return store.values().stream()\n"
+                + "                .filter(entity -> " + searchPredicate(exampleSpec.fields()) + ")\n"
+                + "                .sorted(Comparator.comparing(" + exampleName + "::createdAt))\n"
+                + "                .collect(ArrayList::new, ArrayList::add, ArrayList::addAll);\n"
+                + "    }\n"
+                + "}\n";
+    }
+
+    private static String jpaEntity(String basePackage, ExampleSpec exampleSpec) {
+        String exampleName = exampleSpec.name();
+        return "package " + basePackage + ".infrastructure.adapters.out.jpa;\n\n"
+                + "import jakarta.persistence.Column;\n"
+                + "import jakarta.persistence.Entity;\n"
+                + "import jakarta.persistence.Id;\n"
+                + "import jakarta.persistence.Table;\n"
+                + importsForFields(exampleSpec.fields(), true)
+                + "import java.util.UUID;\n"
+                + "import " + basePackage + ".domain." + exampleName + ";\n\n"
+                + "@Entity\n"
+                + "@Table(name = \"" + safeTableName(exampleName) + "\")\n"
+                + "public class " + exampleName + "JpaEntity {\n\n"
+                + "    @Id\n"
+                + "    private UUID id;\n"
+                + jpaFieldDeclarations(exampleSpec.fields())
+                + "    @Column(nullable = false)\n"
+                + "    private Instant createdAt;\n\n"
+                + "    @Column(nullable = false)\n"
+                + "    private Instant updatedAt;\n\n"
+                + "    protected " + exampleName + "JpaEntity() {\n"
+                + "    }\n\n"
+                + "    private " + exampleName + "JpaEntity(UUID id, " + joinedFieldDeclarations(exampleSpec.fields()) + ", Instant createdAt, Instant updatedAt) {\n"
+                + "        this.id = id;\n"
+                + assignmentBlock(exampleSpec.fields(), "this.", "", ";\n")
+                + "        this.createdAt = createdAt;\n"
+                + "        this.updatedAt = updatedAt;\n"
+                + "    }\n\n"
+                + "    public static " + exampleName + "JpaEntity fromDomain(" + exampleName + " entity) {\n"
+                + "        return new " + exampleName + "JpaEntity(entity.id(), " + entityFieldAccessList(exampleSpec.fields()) + ", entity.createdAt(), entity.updatedAt());\n"
+                + "    }\n\n"
+                + "    public " + exampleName + " toDomain() {\n"
+                + "        return new " + exampleName + "(id, " + joinedFieldNames(exampleSpec.fields()) + ", createdAt, updatedAt);\n"
+                + "    }\n"
+                + "}\n";
+    }
+
+    private static String springDataRepository(String basePackage, String exampleName) {
+        return """
+                package %s.infrastructure.adapters.out.jpa;
+
+                import java.util.UUID;
+                import org.springframework.data.jpa.repository.JpaRepository;
+
+                public interface SpringData%sRepository extends JpaRepository<%sJpaEntity, UUID> {
+                }
+                """.formatted(basePackage, exampleName, exampleName);
+    }
+
+    private static String jpaRepositoryAdapter(String basePackage, ExampleSpec exampleSpec) {
+        String exampleName = exampleSpec.name();
+        return "package " + basePackage + ".infrastructure.adapters.out.jpa;\n\n"
+                + "import java.util.ArrayList;\n"
+                + "import java.util.Comparator;\n"
+                + "import java.util.List;\n"
+                + "import java.util.Optional;\n"
+                + "import java.util.UUID;\n"
+                + "import org.springframework.context.annotation.Primary;\n"
+                + "import org.springframework.stereotype.Repository;\n"
+                + "import " + basePackage + ".application.port.in.Search" + exampleName + "Query;\n"
+                + "import " + basePackage + ".application.port.out." + exampleName + "Repository;\n"
+                + "import " + basePackage + ".domain." + exampleName + ";\n\n"
+                + "@Primary\n"
+                + "@Repository\n"
+                + "public class " + exampleName + "JpaRepositoryAdapter implements " + exampleName + "Repository {\n\n"
+                + "    private final SpringData" + exampleName + "Repository repository;\n\n"
+                + "    public " + exampleName + "JpaRepositoryAdapter(SpringData" + exampleName + "Repository repository) {\n"
+                + "        this.repository = repository;\n"
+                + "    }\n\n"
+                + "    @Override\n"
+                + "    public " + exampleName + " save(" + exampleName + " entity) {\n"
+                + "        return repository.save(" + exampleName + "JpaEntity.fromDomain(entity)).toDomain();\n"
+                + "    }\n\n"
+                + "    @Override\n"
+                + "    public Optional<" + exampleName + "> findById(UUID id) {\n"
+                + "        return repository.findById(id).map(" + exampleName + "JpaEntity::toDomain);\n"
+                + "    }\n\n"
+                + "    @Override\n"
+                + "    public List<" + exampleName + "> search(Search" + exampleName + "Query query) {\n"
+                + "        return repository.findAll().stream()\n"
+                + "                .map(" + exampleName + "JpaEntity::toDomain)\n"
                 + "                .filter(entity -> " + searchPredicate(exampleSpec.fields()) + ")\n"
                 + "                .sorted(Comparator.comparing(" + exampleName + "::createdAt))\n"
                 + "                .collect(ArrayList::new, ArrayList::add, ArrayList::addAll);\n"
@@ -1024,7 +1174,27 @@ public class HexScaffoldService {
      * @param projectClassName nombre de la clase Application
      * @return contenido textual de la clase principal
      */
-    private static String appMain(String basePackage, String projectClassName) {
+    private static String appMain(String basePackage, String projectClassName, boolean h2Mode) {
+        if (h2Mode) {
+            return """
+                    package %s.bootstrap;
+
+                    import org.springframework.boot.SpringApplication;
+                    import org.springframework.boot.autoconfigure.SpringBootApplication;
+                    import org.springframework.boot.autoconfigure.domain.EntityScan;
+                    import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
+
+                    @SpringBootApplication(scanBasePackages = "%s")
+                    @EntityScan(basePackages = "%s")
+                    @EnableJpaRepositories(basePackages = "%s")
+                    public class %sApplication {
+
+                        public static void main(String[] args) {
+                            SpringApplication.run(%sApplication.class, args);
+                        }
+                    }
+                    """.formatted(basePackage, basePackage, basePackage, basePackage, projectClassName, projectClassName);
+        }
         return """
                 package %s.bootstrap;
 
@@ -1412,7 +1582,141 @@ public class HexScaffoldService {
         };
     }
 
+    private static String schemaSql(List<ExampleSpec> exampleSpecs) {
+        StringBuilder builder = new StringBuilder();
+        for (ExampleSpec exampleSpec : exampleSpecs) {
+            builder.append("create table if not exists ")
+                    .append(safeTableName(exampleSpec.name()))
+                    .append(" (\n")
+                    .append("    id uuid primary key,\n");
+
+            for (ExampleField field : exampleSpec.fields()) {
+                builder.append("    ")
+                        .append(toSnakeCase(field.name()))
+                        .append(" ")
+                        .append(sqlType(field))
+                        .append(" not null,\n");
+            }
+
+            builder.append("    created_at timestamp with time zone not null,\n")
+                    .append("    updated_at timestamp with time zone not null\n")
+                    .append(");\n\n");
+        }
+        return builder.toString();
+    }
+
+    private static String dataSql(List<ExampleSpec> exampleSpecs) {
+        StringBuilder builder = new StringBuilder();
+        for (ExampleSpec exampleSpec : exampleSpecs) {
+            for (int i = 1; i <= 5; i++) {
+                builder.append("insert into ")
+                        .append(safeTableName(exampleSpec.name()))
+                        .append(" (id, ");
+
+                for (int fieldIndex = 0; fieldIndex < exampleSpec.fields().size(); fieldIndex++) {
+                    builder.append(toSnakeCase(exampleSpec.fields().get(fieldIndex).name())).append(", ");
+                }
+
+                builder.append("created_at, updated_at) values (")
+                        .append(seedId(exampleSpec.name(), i))
+                        .append(", ");
+
+                for (int fieldIndex = 0; fieldIndex < exampleSpec.fields().size(); fieldIndex++) {
+                    builder.append(sqlSeedValue(exampleSpec.fields().get(fieldIndex), i));
+                    if (fieldIndex < exampleSpec.fields().size() - 1) {
+                        builder.append(", ");
+                    }
+                }
+
+                if (!exampleSpec.fields().isEmpty()) {
+                    builder.append(", ");
+                }
+
+                builder.append("'2026-01-0").append(i).append("T10:15:30Z', ")
+                        .append("'2026-01-0").append(i).append("T10:15:30Z');\n");
+            }
+            builder.append('\n');
+        }
+        return builder.toString();
+    }
+
     private static String capitalize(String value) {
         return Character.toUpperCase(value.charAt(0)) + value.substring(1);
+    }
+
+    private static boolean isH2(String persistenceMode) {
+        return "h2".equalsIgnoreCase(persistenceMode);
+    }
+
+    private static String jpaFieldDeclarations(List<ExampleField> fields) {
+        StringBuilder builder = new StringBuilder();
+        for (ExampleField field : fields) {
+            builder.append("    @Column");
+            if (field.type().equals("BigDecimal")) {
+                builder.append("(nullable = false, precision = 19, scale = 2)");
+            } else {
+                builder.append("(nullable = false)");
+            }
+            builder.append("\n");
+            builder.append("    private ").append(field.type()).append(" ").append(field.name()).append(";\n\n");
+        }
+        return builder.toString();
+    }
+
+    private static String assignmentBlock(List<ExampleField> fields, String leftPrefix, String rightPrefix, String suffix) {
+        StringBuilder builder = new StringBuilder();
+        for (ExampleField field : fields) {
+            builder.append("        ")
+                    .append(leftPrefix)
+                    .append(field.name())
+                    .append(" = ")
+                    .append(rightPrefix)
+                    .append(field.name())
+                    .append(suffix);
+        }
+        return builder.toString();
+    }
+
+    private static String safeTableName(String exampleName) {
+        return GenRunner.toKebab(exampleName).replace('-', '_') + "_records";
+    }
+
+    private static String toSnakeCase(String value) {
+        return value.replaceAll("([a-z0-9])([A-Z])", "$1_$2").toLowerCase(Locale.ROOT);
+    }
+
+    private static String sqlType(ExampleField field) {
+        return switch (field.type()) {
+            case "String" -> "varchar(255)";
+            case "Integer" -> "integer";
+            case "Long" -> "bigint";
+            case "Boolean" -> "boolean";
+            case "BigDecimal" -> "numeric(19,2)";
+            case "UUID" -> "uuid";
+            case "Instant" -> "timestamp with time zone";
+            case "LocalDate" -> "date";
+            default -> throw new IllegalArgumentException("Tipo no soportado: " + field.type());
+        };
+    }
+
+    private static String sqlSeedValue(ExampleField field, int index) {
+        return switch (field.type()) {
+            case "String" -> field.name().toLowerCase(Locale.ROOT).contains("email")
+                    ? "'sample" + index + "@example.com'"
+                    : "'sample-" + index + "'";
+            case "Integer" -> Integer.toString(20 + index);
+            case "Long" -> Long.toString(100L + index);
+            case "Boolean" -> index % 2 == 0 ? "false" : "true";
+            case "BigDecimal" -> String.format(Locale.ROOT, "%.2f", 10.0 + index);
+            case "UUID" -> seedId(field.name(), index);
+            case "Instant" -> "'2026-01-0" + index + "T10:15:30Z'";
+            case "LocalDate" -> "'2026-01-0" + index + "'";
+            default -> throw new IllegalArgumentException("Tipo no soportado: " + field.type());
+        };
+    }
+
+    private static String seedId(String prefix, int index) {
+        int hash = Math.abs(prefix.toLowerCase(Locale.ROOT).hashCode()) % 10_000;
+        return "'00000000-0000-0000-" + String.format(Locale.ROOT, "%04d", hash) + "-" + String.format(Locale.ROOT, "%012d", index) + "'";
     }
 }

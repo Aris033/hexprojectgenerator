@@ -15,6 +15,7 @@ public final class LocalGeneratorPreset {
     public static final String STRUCTURE_1 = "name:String,email:String,age:Integer,birthDate:LocalDate";
     public static final String EXAMPLE_2 = "Order";
     public static final String STRUCTURE_2 = "code:String,total:BigDecimal,paid:Boolean,createdOn:LocalDate";
+    public static final String PERSISTENCE = "h2";
     public static final String OUTPUT_DIR = "target/generated-sources/hex";
 
     private LocalGeneratorPreset() {

@@ -30,6 +30,7 @@ public static final String EXAMPLE_1 = "User";
 public static final String STRUCTURE_1 = "name:String,email:String,age:Integer,birthDate:LocalDate";
 public static final String EXAMPLE_2 = "Order";
 public static final String STRUCTURE_2 = "code:String,total:BigDecimal,paid:Boolean,createdOn:LocalDate";
+public static final String PERSISTENCE = "h2";
 public static final String OUTPUT_DIR = "target/generated-sources/hex";
 ```
 
@@ -62,6 +63,7 @@ java -jar .\target\hexprojectgenerator-0.0.1-SNAPSHOT.jar --project=CreatorServi
 - `--groupId`: opcional, por defecto `com.example`.
 - `--artifactId`: opcional; si no se indica, se deriva en kebab-case.
 - `--example`: opcional; acepta uno o varios nombres separados por comas, por ejemplo `User,Order`.
+- `--persistence`: opcional; admite `memory` o `h2`. Por defecto usa `memory`.
 - `--output`: opcional; carpeta base de salida. Si no se indica, usa `target/generated-sources/hex`.
 
 ---
@@ -70,7 +72,7 @@ java -jar .\target\hexprojectgenerator-0.0.1-SNAPSHOT.jar --project=CreatorServi
 
 - `domain` con una entidad por cada example.
 - `application` con comandos, puertos de entrada, puertos de salida y servicios por cada example.
-- `infrastructure` con controladores REST, DTOs y repositorios en memoria por cada example.
+- `infrastructure` con controladores REST, DTOs y adaptadores de salida en memoria o JPA/H2.
 - `bootstrap` con la clase principal de Spring Boot.
 - Tests de contexto, aplicación y controlador.
 - `.editorconfig`, `Dockerfile`, `README.md`, `pom.xml` y `application.yml`.

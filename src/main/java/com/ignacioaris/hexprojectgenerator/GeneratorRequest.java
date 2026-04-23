@@ -10,6 +10,7 @@ import java.util.List;
  * @param groupId groupId Maven base
  * @param artifactId artifactId Maven y carpeta final
  * @param exampleSpecs entidades de ejemplo con su estructura tipada
+ * @param persistenceMode estrategia de persistencia a generar
  * @param outputDirectory carpeta base donde se escribira el scaffold
  */
 public record GeneratorRequest(
@@ -17,6 +18,7 @@ public record GeneratorRequest(
         String groupId,
         String artifactId,
         List<ExampleSpec> exampleSpecs,
+        String persistenceMode,
         Path outputDirectory
 ) {
 }

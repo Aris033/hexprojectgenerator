@@ -20,6 +20,7 @@ public class GenRunner implements CommandLineRunner {
 
     private static final Pattern GROUP_ID_PATTERN = Pattern.compile("[a-z][a-z0-9]*(\\.[a-z][a-z0-9]*)+");
     private static final Pattern ARTIFACT_ID_PATTERN = Pattern.compile("[a-z0-9]+(?:-[a-z0-9]+)*");
+    private static final List<String> SUPPORTED_PERSISTENCE_MODES = List.of("memory", "h2");
 
     private final HexScaffoldService generator;
 
@@ -74,6 +75,7 @@ public class GenRunner implements CommandLineRunner {
         String artifactId = cli.getOrDefault("artifactId", cli.getOrDefault("a", ""));
         String output = cli.getOrDefault("output", cli.getOrDefault("o", "")).trim();
         List<ExampleSpec> exampleSpecs = parseExampleSpecs(cli);
+        String persistenceMode = normalizePersistenceMode(cli.getOrDefault("persistence", "memory"));
 
         project = normalizeProjectName(project);
         groupId = normalizeGroupId(groupId);
@@ -83,7 +85,7 @@ public class GenRunner implements CommandLineRunner {
                 ? Paths.get("target", "generated-sources", "hex")
                 : Paths.get(output);
 
-        return new GeneratorRequest(project, groupId, artifactId, exampleSpecs, outputDirectory);
+        return new GeneratorRequest(project, groupId, artifactId, exampleSpecs, persistenceMode, outputDirectory);
     }
 
     /**
@@ -101,7 +103,14 @@ public class GenRunner implements CommandLineRunner {
         Path outputDirectory = LocalGeneratorPreset.OUTPUT_DIR == null || LocalGeneratorPreset.OUTPUT_DIR.isBlank()
                 ? Paths.get("target", "generated-sources", "hex")
                 : Paths.get(LocalGeneratorPreset.OUTPUT_DIR.trim());
-        return new GeneratorRequest(project, groupId, artifactId, presetExamples(), outputDirectory);
+        return new GeneratorRequest(
+                project,
+                groupId,
+                artifactId,
+                presetExamples(),
+                normalizePersistenceMode(LocalGeneratorPreset.PERSISTENCE),
+                outputDirectory
+        );
     }
 
     /**
@@ -191,6 +200,20 @@ public class GenRunner implements CommandLineRunner {
     }
 
     /**
+     * Valida y normaliza el modo de persistencia configurado.
+     *
+     * @param value valor recibido por CLI o preset
+     * @return modo de persistencia en minusculas
+     */
+    private static String normalizePersistenceMode(String value) {
+        String normalized = value == null || value.isBlank() ? "memory" : value.trim().toLowerCase(Locale.ROOT);
+        if (!SUPPORTED_PERSISTENCE_MODES.contains(normalized)) {
+            throw new IllegalArgumentException("La persistencia debe ser 'memory' o 'h2'.");
+        }
+        return normalized;
+    }
+
+    /**
      * Indica si la ruta generada queda dentro de la carpeta target.
      *
      * @param outDir ruta final del scaffold
@@ -207,13 +230,13 @@ public class GenRunner implements CommandLineRunner {
     private static void printUsage() {
         System.out.println("""
                 Uso:
-                  java -jar hexprojectgenerator-<ver>.jar --project=Nombre [--groupId=com.ejemplo] [--artifactId=nombre-kebab] [--example=Clase] [--output=ruta]
+                  java -jar hexprojectgenerator-<ver>.jar --project=Nombre [--groupId=com.ejemplo] [--artifactId=nombre-kebab] [--example=Clase] [--persistence=memory|h2] [--output=ruta]
 
                 Ejemplos:
                   java -jar target/hexprojectgenerator-0.0.1-SNAPSHOT.jar \\
-                    --project=CreatorService --groupId=com.influtrack --example=Greeting
+                    --project=CreatorService --groupId=com.influtrack --example=Greeting --persistence=h2
 
-                  mvn spring-boot:run "-Dspring-boot.run.arguments=--project=CreatorService --groupId=com.influtrack --output=C:\\\\Users\\\\Ignacio\\\\IdeaProjects"
+                  mvn spring-boot:run "-Dspring-boot.run.arguments=--project=CreatorService --groupId=com.influtrack --persistence=h2 --output=C:\\\\Users\\\\Ignacio\\\\IdeaProjects"
                 """);
     }
 
@@ -252,6 +275,7 @@ public class GenRunner implements CommandLineRunner {
         putIfPresent(out, "artifactId", LocalGeneratorPreset.ARTIFACT_ID);
         List<ExampleSpec> presetExamples = presetExamples();
         putIfPresent(out, "example", presetExamples.stream().map(ExampleSpec::name).reduce((a, b) -> a + "," + b).orElse("Example"));
+        putIfPresent(out, "persistence", LocalGeneratorPreset.PERSISTENCE);
         putIfPresent(out, "output", LocalGeneratorPreset.OUTPUT_DIR);
         return out;
     }
