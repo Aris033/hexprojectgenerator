@@ -23,13 +23,18 @@ Valores configurables:
 
 ```java
 public static final boolean ENABLED = true;
-public static final String PROJECT = "DemoHex";
+public static final String PROJECT = "DemoHexProject";
 public static final String GROUP_ID = "com.ignacio.demo";
 public static final String ARTIFACT_ID = "";
 public static final String EXAMPLE_1 = "User";
+public static final String STRUCTURE_1 = "name:String,email:String,age:Integer,birthDate:LocalDate";
 public static final String EXAMPLE_2 = "Order";
+public static final String STRUCTURE_2 = "code:String,total:BigDecimal,paid:Boolean,createdOn:LocalDate";
 public static final String OUTPUT_DIR = "target/generated-sources/hex";
 ```
+
+Las estructuras se definen con formato `campo:Tipo` y puedes aÃ±adir nuevas parejas como `EXAMPLE_3` y `STRUCTURE_3`.
+Los tipos soportados en `STRUCTURE_n` son: `String`, `Integer`, `Long`, `Boolean`, `BigDecimal`, `UUID`, `Instant` y `LocalDate`.
 
 Si `ARTIFACT_ID` está vacío, se deriva desde `PROJECT`.
 Puedes añadir más ejemplos creando nuevas constantes como `EXAMPLE_3`, `EXAMPLE_4`, etc.

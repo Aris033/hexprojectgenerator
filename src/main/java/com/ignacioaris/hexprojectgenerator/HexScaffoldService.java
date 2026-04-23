@@ -22,10 +22,10 @@ public class HexScaffoldService {
      * @throws IOException si falla alguna escritura en disco
      */
     public Path generate(GeneratorRequest request) throws IOException {
-        String basePackage = request.groupId() + "." + toPackage(request.artifactId());
+        String basePackage = mergePackages(request.groupId(), toPackage(request.artifactId()));
         String projectClassName = toUpperCamelPreservingExisting(request.projectName());
-        List<String> exampleNames = request.exampleNames();
-        boolean featureMode = exampleNames.size() > 1;
+        List<ExampleSpec> exampleSpecs = request.exampleSpecs();
+        boolean featureMode = exampleSpecs.size() > 1;
         Path root = request.outputDirectory().resolve(request.artifactId());
         deleteIfExists(root);
         Path mainJava = root.resolve("src/main/java");
@@ -51,11 +51,11 @@ public class HexScaffoldService {
         write(pkgBootstrap.resolve(projectClassName + "Application.java"), appMain(basePackage, projectClassName));
         write(testBootstrap.resolve(projectClassName + "ApplicationTests.java"), applicationContextTest(basePackage, projectClassName));
 
-        for (String exampleName : exampleNames) {
+        for (ExampleSpec exampleSpec : exampleSpecs) {
             String featureBasePackage = featureMode
-                    ? basePackage + ".modules." + toPackage(GenRunner.toKebab(exampleName))
+                    ? basePackage + ".modules." + toPackage(GenRunner.toKebab(exampleSpec.name()))
                     : basePackage;
-            generateExampleScaffold(mainJava, testJava, basePackage, featureBasePackage, exampleName, projectClassName);
+            generateExampleScaffold(mainJava, testJava, basePackage, featureBasePackage, exampleSpec, projectClassName);
         }
 
         return root;
@@ -76,9 +76,10 @@ public class HexScaffoldService {
             Path testJava,
             String rootBasePackage,
             String featureBasePackage,
-            String exampleName,
+            ExampleSpec exampleSpec,
             String projectClassName
     ) throws IOException {
+        String exampleName = exampleSpec.name();
         String exampleRoute = GenRunner.toKebab(exampleName);
         Path pkgDomain = pkg(mainJava, featureBasePackage + ".domain");
         Path pkgPortIn = pkg(mainJava, featureBasePackage + ".application.port.in");
@@ -98,26 +99,26 @@ public class HexScaffoldService {
         write(pkgRestDto.resolve("package-info.java"), packageInfo(featureBasePackage + ".infrastructure.adapters.in.rest.dto", "DTOs de entrada y salida de la API REST."));
         write(pkgOutMemory.resolve("package-info.java"), packageInfo(featureBasePackage + ".infrastructure.adapters.out.memory", "Implementaciones en memoria de los puertos de salida."));
 
-        write(pkgDomain.resolve(exampleName + ".java"), domainEntity(featureBasePackage, exampleName));
-        write(pkgPortIn.resolve("Create" + exampleName + "Command.java"), createCommand(featureBasePackage, exampleName));
-        write(pkgPortIn.resolve("Update" + exampleName + "Command.java"), updateCommand(featureBasePackage, exampleName));
-        write(pkgPortIn.resolve("Search" + exampleName + "Query.java"), searchQuery(featureBasePackage, exampleName));
+        write(pkgDomain.resolve(exampleName + ".java"), domainEntity(featureBasePackage, exampleSpec));
+        write(pkgPortIn.resolve("Create" + exampleName + "Command.java"), createCommand(featureBasePackage, exampleSpec));
+        write(pkgPortIn.resolve("Update" + exampleName + "Command.java"), updateCommand(featureBasePackage, exampleSpec));
+        write(pkgPortIn.resolve("Search" + exampleName + "Query.java"), searchQuery(featureBasePackage, exampleSpec));
         write(pkgPortIn.resolve("Create" + exampleName + "UseCase.java"), createUseCase(featureBasePackage, exampleName));
         write(pkgPortIn.resolve("Update" + exampleName + "UseCase.java"), updateUseCase(featureBasePackage, exampleName));
         write(pkgPortIn.resolve("Get" + exampleName + "ByIdUseCase.java"), getByIdUseCase(featureBasePackage, exampleName));
         write(pkgPortIn.resolve("Search" + exampleName + "UseCase.java"), searchUseCase(featureBasePackage, exampleName));
-        write(pkgPortOut.resolve(exampleName + "Repository.java"), repositoryPort(featureBasePackage, exampleName));
-        write(pkgAppService.resolve("Create" + exampleName + "Service.java"), createService(featureBasePackage, exampleName));
-        write(pkgAppService.resolve("Update" + exampleName + "Service.java"), updateService(featureBasePackage, exampleName));
+        write(pkgPortOut.resolve(exampleName + "Repository.java"), repositoryPort(featureBasePackage, exampleSpec));
+        write(pkgAppService.resolve("Create" + exampleName + "Service.java"), createService(featureBasePackage, exampleSpec));
+        write(pkgAppService.resolve("Update" + exampleName + "Service.java"), updateService(featureBasePackage, exampleSpec));
         write(pkgAppService.resolve("Get" + exampleName + "ByIdService.java"), getByIdService(featureBasePackage, exampleName));
-        write(pkgAppService.resolve("Search" + exampleName + "Service.java"), searchService(featureBasePackage, exampleName));
-        write(pkgOutMemory.resolve("InMemory" + exampleName + "Repository.java"), memoryRepository(featureBasePackage, exampleName));
-        write(pkgRestDto.resolve("Create" + exampleName + "Request.java"), createRequest(featureBasePackage, exampleName));
-        write(pkgRestDto.resolve("Update" + exampleName + "Request.java"), updateRequest(featureBasePackage, exampleName));
-        write(pkgRestDto.resolve(exampleName + "Response.java"), responseDto(featureBasePackage, exampleName));
-        write(pkgRest.resolve(exampleName + "Controller.java"), restController(featureBasePackage, exampleName, exampleRoute));
-        write(testApplication.resolve("CreateAndUpdate" + exampleName + "ServiceTest.java"), applicationServiceTest(featureBasePackage, exampleName));
-        write(testRest.resolve(exampleName + "ControllerTest.java"), controllerTest(featureBasePackage, rootBasePackage, exampleName, projectClassName, exampleRoute));
+        write(pkgAppService.resolve("Search" + exampleName + "Service.java"), searchService(featureBasePackage, exampleSpec));
+        write(pkgOutMemory.resolve("InMemory" + exampleName + "Repository.java"), memoryRepository(featureBasePackage, exampleSpec));
+        write(pkgRestDto.resolve("Create" + exampleName + "Request.java"), createRequest(featureBasePackage, exampleSpec));
+        write(pkgRestDto.resolve("Update" + exampleName + "Request.java"), updateRequest(featureBasePackage, exampleSpec));
+        write(pkgRestDto.resolve(exampleName + "Response.java"), responseDto(featureBasePackage, exampleSpec));
+        write(pkgRest.resolve(exampleName + "Controller.java"), restController(featureBasePackage, exampleSpec, exampleRoute));
+        write(testApplication.resolve("CreateAndUpdate" + exampleName + "ServiceTest.java"), applicationServiceTest(featureBasePackage, exampleSpec));
+        write(testRest.resolve(exampleName + "ControllerTest.java"), controllerTest(featureBasePackage, rootBasePackage, exampleSpec, projectClassName, exampleRoute));
     }
 
     /**
@@ -211,6 +212,39 @@ public class HexScaffoldService {
     }
 
     /**
+     * Une el groupId con el package derivado del artifactId evitando segmentos duplicados contiguos.
+     *
+     * @param groupId groupId Maven
+     * @param artifactPackage package derivado del artifactId
+     * @return package base sin repeticiones en el borde
+     */
+    private static String mergePackages(String groupId, String artifactPackage) {
+        String[] left = groupId.split("\\.");
+        String[] right = artifactPackage.split("\\.");
+        int overlap = 0;
+        int maxOverlap = Math.min(left.length, right.length);
+
+        for (int candidate = 1; candidate <= maxOverlap; candidate++) {
+            boolean matches = true;
+            for (int i = 0; i < candidate; i++) {
+                if (!left[left.length - candidate + i].equals(right[i])) {
+                    matches = false;
+                    break;
+                }
+            }
+            if (matches) {
+                overlap = candidate;
+            }
+        }
+
+        StringBuilder builder = new StringBuilder(groupId);
+        for (int i = overlap; i < right.length; i++) {
+            builder.append('.').append(right[i]);
+        }
+        return builder.toString();
+    }
+
+    /**
      * Genera el contenido del `.gitignore` base del scaffold.
      *
      * @return contenido textual del archivo
@@ -284,26 +318,30 @@ public class HexScaffoldService {
      */
     private static String readme(GeneratorRequest request, String basePackage, boolean featureMode) {
         StringBuilder endpoints = new StringBuilder();
-        for (String exampleName : request.exampleNames()) {
+        for (ExampleSpec exampleSpec : request.exampleSpecs()) {
+            String exampleName = exampleSpec.name();
             String route = GenRunner.toKebab(exampleName);
+            String createPayload = sampleRequestPayload(exampleSpec.fields(), false);
+            String updatePayload = sampleRequestPayload(exampleSpec.fields(), true);
+            String filterQuery = sampleFilterQuery(exampleSpec.fields());
             endpoints.append("""
                     ### %s
 
                     ```bash
                     curl -X POST "http://localhost:8080/api/v1/%s" \\
                       -H "Content-Type: application/json" \\
-                      -d '{"value":"Hola"}'
+                      -d '%s'
 
-                    curl "http://localhost:8080/api/v1/%s?value=ho"
+                    curl "http://localhost:8080/api/v1/%s%s"
 
                     curl "http://localhost:8080/api/v1/%s/{id}"
 
                     curl -X PUT "http://localhost:8080/api/v1/%s/{id}" \\
                       -H "Content-Type: application/json" \\
-                      -d '{"value":"Actualizado"}'
+                      -d '%s'
                     ```
 
-                    """.formatted(exampleName, route, route, route, route));
+                    """.formatted(exampleName, route, createPayload, route, filterQuery, route, route, updatePayload));
         }
 
         return """
@@ -347,12 +385,12 @@ public class HexScaffoldService {
                 - entidades de ejemplo: `%s`
                 """.formatted(
                 request.projectName(),
-                basePackage,
                 featureMode ? "feature" : "layered",
+                basePackage,
                 endpoints.toString(),
                 request.artifactId(),
                 request.groupId(),
-                String.join(", ", request.exampleNames()));
+                request.exampleSpecs().stream().map(ExampleSpec::name).reduce((a, b) -> a + ", " + b).orElse(""));
     }
 
     /**
@@ -458,83 +496,44 @@ public class HexScaffoldService {
      * @param exampleName nombre de la entidad
      * @return contenido textual de la clase
      */
-    private static String domainEntity(String basePackage, String exampleName) {
-        return """
-                package %s.domain;
-
-                import java.time.Instant;
-                import java.util.UUID;
-
-                public record %s(UUID id, String value, Instant createdAt, Instant updatedAt) {
-
-                    public static %s create(String value) {
-                        String normalizedValue = normalizeValue(value);
-                        Instant now = Instant.now();
-                        return new %s(UUID.randomUUID(), normalizedValue, now, now);
-                    }
-
-                    public %s update(String value) {
-                        return new %s(id, normalizeValue(value), createdAt, Instant.now());
-                    }
-
-                    private static String normalizeValue(String value) {
-                        if (value == null || value.isBlank()) {
-                            throw new IllegalArgumentException("value must not be blank");
-                        }
-                        return value.trim();
-                    }
-                }
-                """.formatted(basePackage, exampleName, exampleName, exampleName, exampleName, exampleName);
+    private static String domainEntity(String basePackage, ExampleSpec exampleSpec) {
+        String exampleName = exampleSpec.name();
+        return "package " + basePackage + ".domain;\n\n"
+                + importsForFields(exampleSpec.fields(), true)
+                + "import java.util.UUID;\n\n"
+                + "public record " + exampleName + "(UUID id, " + joinedFieldDeclarations(exampleSpec.fields()) + ", Instant createdAt, Instant updatedAt) {\n\n"
+                + "    public static " + exampleName + " create(" + joinedFieldDeclarations(exampleSpec.fields()) + ") {\n"
+                + "        validate(" + joinedFieldNames(exampleSpec.fields()) + ");\n"
+                + "        Instant now = Instant.now();\n"
+                + "        return new " + exampleName + "(UUID.randomUUID(), " + joinedFieldNames(exampleSpec.fields()) + ", now, now);\n"
+                + "    }\n\n"
+                + "    public " + exampleName + " update(" + joinedFieldDeclarations(exampleSpec.fields()) + ") {\n"
+                + "        validate(" + joinedFieldNames(exampleSpec.fields()) + ");\n"
+                + "        return new " + exampleName + "(id, " + joinedFieldNames(exampleSpec.fields()) + ", createdAt, Instant.now());\n"
+                + "    }\n\n"
+                + "    private static void validate(" + joinedFieldDeclarations(exampleSpec.fields()) + ") {\n"
+                + stringValidations(exampleSpec.fields())
+                + "    }\n"
+                + "}\n";
     }
 
-    /**
-     * Genera el comando de creacion del caso de uso.
-     *
-     * @param basePackage package raiz
-     * @param exampleName nombre de la entidad
-     * @return contenido textual del comando
-     */
-    private static String createCommand(String basePackage, String exampleName) {
-        return """
-                package %s.application.port.in;
-
-                public record Create%sCommand(String value) {
-                }
-                """.formatted(basePackage, exampleName);
+    private static String createCommand(String basePackage, ExampleSpec exampleSpec) {
+        return "package " + basePackage + ".application.port.in;\n\n"
+                + importsForFields(exampleSpec.fields(), false)
+                + "public record Create" + exampleSpec.name() + "Command(" + joinedFieldDeclarations(exampleSpec.fields()) + ") {\n}\n";
     }
 
-    /**
-     * Genera el comando de actualizacion del caso de uso.
-     *
-     * @param basePackage package raiz
-     * @param exampleName nombre de la entidad
-     * @return contenido textual del comando
-     */
-    private static String updateCommand(String basePackage, String exampleName) {
-        return """
-                package %s.application.port.in;
-
-                import java.util.UUID;
-
-                public record Update%sCommand(UUID id, String value) {
-                }
-                """.formatted(basePackage, exampleName);
+    private static String updateCommand(String basePackage, ExampleSpec exampleSpec) {
+        return "package " + basePackage + ".application.port.in;\n\n"
+                + importsForFields(exampleSpec.fields(), false)
+                + "import java.util.UUID;\n\n"
+                + "public record Update" + exampleSpec.name() + "Command(UUID id, " + joinedFieldDeclarations(exampleSpec.fields()) + ") {\n}\n";
     }
 
-    /**
-     * Genera la query usada para buscar entidades por filtros simples.
-     *
-     * @param basePackage package raiz
-     * @param exampleName nombre de la entidad
-     * @return contenido textual de la query
-     */
-    private static String searchQuery(String basePackage, String exampleName) {
-        return """
-                package %s.application.port.in;
-
-                public record Search%sQuery(String value) {
-                }
-                """.formatted(basePackage, exampleName);
+    private static String searchQuery(String basePackage, ExampleSpec exampleSpec) {
+        return "package " + basePackage + ".application.port.in;\n\n"
+                + importsForFields(exampleSpec.fields(), false)
+                + "public record Search" + exampleSpec.name() + "Query(" + joinedFieldDeclarations(exampleSpec.fields()) + ") {\n}\n";
     }
 
     /**
@@ -627,7 +626,8 @@ public class HexScaffoldService {
      * @param exampleName nombre de la entidad
      * @return contenido textual del puerto de salida
      */
-    private static String repositoryPort(String basePackage, String exampleName) {
+    private static String repositoryPort(String basePackage, ExampleSpec exampleSpec) {
+        String exampleName = exampleSpec.name();
         return """
                 package %s.application.port.out;
 
@@ -662,7 +662,8 @@ public class HexScaffoldService {
      * @param exampleName nombre de la entidad
      * @return contenido textual del servicio
      */
-    private static String createService(String basePackage, String exampleName) {
+    private static String createService(String basePackage, ExampleSpec exampleSpec) {
+        String exampleName = exampleSpec.name();
         return """
                 package %s.application.service;
 
@@ -683,7 +684,7 @@ public class HexScaffoldService {
 
                     @Override
                     public %s create(Create%sCommand command) {
-                        %s entity = %s.create(command.value());
+                        %s entity = %s.create(%s);
                         return repository.save(entity);
                     }
                 }
@@ -697,7 +698,9 @@ public class HexScaffoldService {
                 exampleName,
                 exampleName, exampleName,
                 exampleName, exampleName,
-                exampleName, exampleName);
+                exampleName,
+                exampleName,
+                commandAccessList(exampleSpec.fields()));
     }
 
     /**
@@ -707,7 +710,8 @@ public class HexScaffoldService {
      * @param exampleName nombre de la entidad
      * @return contenido textual del servicio
      */
-    private static String updateService(String basePackage, String exampleName) {
+    private static String updateService(String basePackage, ExampleSpec exampleSpec) {
+        String exampleName = exampleSpec.name();
         return """
                 package %s.application.service;
 
@@ -732,7 +736,7 @@ public class HexScaffoldService {
                         %s current = repository.findById(command.id())
                                 .orElseThrow(() -> new NoSuchElementException("%s not found"));
 
-                        return repository.save(current.update(command.value()));
+                        return repository.save(current.update(%s));
                     }
                 }
                 """.formatted(
@@ -746,7 +750,8 @@ public class HexScaffoldService {
                 exampleName, exampleName,
                 exampleName, exampleName,
                 exampleName,
-                exampleName);
+                exampleName,
+                commandAccessList(exampleSpec.fields()));
     }
 
     /**
@@ -799,7 +804,8 @@ public class HexScaffoldService {
      * @param exampleName nombre de la entidad
      * @return contenido textual del servicio
      */
-    private static String searchService(String basePackage, String exampleName) {
+    private static String searchService(String basePackage, ExampleSpec exampleSpec) {
+        String exampleName = exampleSpec.name();
         return """
                 package %s.application.service;
 
@@ -843,59 +849,39 @@ public class HexScaffoldService {
      * @param exampleName nombre de la entidad
      * @return contenido textual del repositorio
      */
-    private static String memoryRepository(String basePackage, String exampleName) {
-        return """
-                package %s.infrastructure.adapters.out.memory;
-
-                import org.springframework.stereotype.Repository;
-                import java.util.ArrayList;
-                import java.util.Comparator;
-                import java.util.List;
-                import java.util.Optional;
-                import java.util.UUID;
-                import java.util.concurrent.ConcurrentHashMap;
-                import %s.application.port.in.Search%sQuery;
-                import %s.application.port.out.%sRepository;
-                import %s.domain.%s;
-
-                @Repository
-                public class InMemory%sRepository implements %sRepository {
-
-                    private final ConcurrentHashMap<UUID, %s> store = new ConcurrentHashMap<>();
-
-                    @Override
-                    public %s save(%s entity) {
-                        store.put(entity.id(), entity);
-                        return entity;
-                    }
-
-                    @Override
-                    public Optional<%s> findById(UUID id) {
-                        return Optional.ofNullable(store.get(id));
-                    }
-
-                    @Override
-                    public List<%s> search(Search%sQuery query) {
-                        String normalizedFilter = query.value() == null ? "" : query.value().trim().toLowerCase();
-                        return store.values().stream()
-                                .filter(entity -> normalizedFilter.isEmpty()
-                                        || entity.value().toLowerCase().contains(normalizedFilter))
-                                .sorted(Comparator.comparing(%s::createdAt))
-                                .collect(ArrayList::new, ArrayList::add, ArrayList::addAll);
-                    }
-                }
-                """.formatted(
-                basePackage,
-                basePackage, exampleName,
-                basePackage, exampleName,
-                basePackage, exampleName,
-                exampleName, exampleName,
-                exampleName,
-                exampleName, exampleName,
-                exampleName,
-                exampleName, exampleName,
-                exampleName,
-                exampleName);
+    private static String memoryRepository(String basePackage, ExampleSpec exampleSpec) {
+        String exampleName = exampleSpec.name();
+        return "package " + basePackage + ".infrastructure.adapters.out.memory;\n\n"
+                + "import org.springframework.stereotype.Repository;\n"
+                + "import java.util.ArrayList;\n"
+                + "import java.util.Comparator;\n"
+                + "import java.util.List;\n"
+                + "import java.util.Optional;\n"
+                + "import java.util.UUID;\n"
+                + "import java.util.concurrent.ConcurrentHashMap;\n"
+                + "import " + basePackage + ".application.port.in.Search" + exampleName + "Query;\n"
+                + "import " + basePackage + ".application.port.out." + exampleName + "Repository;\n"
+                + "import " + basePackage + ".domain." + exampleName + ";\n\n"
+                + "@Repository\n"
+                + "public class InMemory" + exampleName + "Repository implements " + exampleName + "Repository {\n\n"
+                + "    private final ConcurrentHashMap<UUID, " + exampleName + "> store = new ConcurrentHashMap<>();\n\n"
+                + "    @Override\n"
+                + "    public " + exampleName + " save(" + exampleName + " entity) {\n"
+                + "        store.put(entity.id(), entity);\n"
+                + "        return entity;\n"
+                + "    }\n\n"
+                + "    @Override\n"
+                + "    public Optional<" + exampleName + "> findById(UUID id) {\n"
+                + "        return Optional.ofNullable(store.get(id));\n"
+                + "    }\n\n"
+                + "    @Override\n"
+                + "    public List<" + exampleName + "> search(Search" + exampleName + "Query query) {\n"
+                + "        return store.values().stream()\n"
+                + "                .filter(entity -> " + searchPredicate(exampleSpec.fields()) + ")\n"
+                + "                .sorted(Comparator.comparing(" + exampleName + "::createdAt))\n"
+                + "                .collect(ArrayList::new, ArrayList::add, ArrayList::addAll);\n"
+                + "    }\n"
+                + "}\n";
     }
 
     /**
@@ -905,15 +891,10 @@ public class HexScaffoldService {
      * @param exampleName nombre de la entidad
      * @return contenido textual del request
      */
-    private static String createRequest(String basePackage, String exampleName) {
-        return """
-                package %s.infrastructure.adapters.in.rest.dto;
-
-                import jakarta.validation.constraints.NotBlank;
-
-                public record Create%sRequest(@NotBlank String value) {
-                }
-                """.formatted(basePackage, exampleName);
+    private static String createRequest(String basePackage, ExampleSpec exampleSpec) {
+        return "package " + basePackage + ".infrastructure.adapters.in.rest.dto;\n\n"
+                + validationImports(exampleSpec.fields())
+                + "public record Create" + exampleSpec.name() + "Request(" + requestFieldDeclarations(exampleSpec.fields()) + ") {\n}\n";
     }
 
     /**
@@ -923,15 +904,10 @@ public class HexScaffoldService {
      * @param exampleName nombre de la entidad
      * @return contenido textual del request
      */
-    private static String updateRequest(String basePackage, String exampleName) {
-        return """
-                package %s.infrastructure.adapters.in.rest.dto;
-
-                import jakarta.validation.constraints.NotBlank;
-
-                public record Update%sRequest(@NotBlank String value) {
-                }
-                """.formatted(basePackage, exampleName);
+    private static String updateRequest(String basePackage, ExampleSpec exampleSpec) {
+        return "package " + basePackage + ".infrastructure.adapters.in.rest.dto;\n\n"
+                + validationImports(exampleSpec.fields())
+                + "public record Update" + exampleSpec.name() + "Request(" + requestFieldDeclarations(exampleSpec.fields()) + ") {\n}\n";
     }
 
     /**
@@ -941,21 +917,17 @@ public class HexScaffoldService {
      * @param exampleName nombre de la entidad
      * @return contenido textual del response
      */
-    private static String responseDto(String basePackage, String exampleName) {
-        return """
-                package %s.infrastructure.adapters.in.rest.dto;
-
-                import java.time.Instant;
-                import java.util.UUID;
-                import %s.domain.%s;
-
-                public record %sResponse(UUID id, String value, Instant createdAt, Instant updatedAt) {
-
-                    public static %sResponse fromDomain(%s entity) {
-                        return new %sResponse(entity.id(), entity.value(), entity.createdAt(), entity.updatedAt());
-                    }
-                }
-                """.formatted(basePackage, basePackage, exampleName, exampleName, exampleName, exampleName, exampleName);
+    private static String responseDto(String basePackage, ExampleSpec exampleSpec) {
+        String exampleName = exampleSpec.name();
+        return "package " + basePackage + ".infrastructure.adapters.in.rest.dto;\n\n"
+                + importsForFields(exampleSpec.fields(), true)
+                + "import java.util.UUID;\n"
+                + "import " + basePackage + ".domain." + exampleName + ";\n\n"
+                + "public record " + exampleName + "Response(UUID id, " + joinedFieldDeclarations(exampleSpec.fields()) + ", Instant createdAt, Instant updatedAt) {\n\n"
+                + "    public static " + exampleName + "Response fromDomain(" + exampleName + " entity) {\n"
+                + "        return new " + exampleName + "Response(entity.id(), " + entityFieldAccessList(exampleSpec.fields()) + ", entity.createdAt(), entity.updatedAt());\n"
+                + "    }\n"
+                + "}\n";
     }
 
     /**
@@ -966,7 +938,8 @@ public class HexScaffoldService {
      * @param route segmento principal de la URL
      * @return contenido textual del controlador
      */
-    private static String restController(String basePackage, String exampleName, String route) {
+    private static String restController(String basePackage, ExampleSpec exampleSpec, String route) {
+        String exampleName = exampleSpec.name();
         return "package " + basePackage + ".infrastructure.adapters.in.rest;\n\n"
                 + "import jakarta.validation.Valid;\n"
                 + "import org.springframework.http.HttpStatus;\n"
@@ -980,6 +953,7 @@ public class HexScaffoldService {
                 + "import org.springframework.web.bind.annotation.ResponseStatus;\n"
                 + "import org.springframework.web.bind.annotation.RestController;\n"
                 + "import org.springframework.web.server.ResponseStatusException;\n"
+                + importsForFields(exampleSpec.fields(), false)
                 + "import java.util.List;\n"
                 + "import java.util.UUID;\n"
                 + "import " + basePackage + ".application.port.in.Create" + exampleName + "Command;\n"
@@ -1014,13 +988,13 @@ public class HexScaffoldService {
                 + "    @PostMapping\n"
                 + "    @ResponseStatus(HttpStatus.CREATED)\n"
                 + "    public " + exampleName + "Response create(@Valid @RequestBody Create" + exampleName + "Request request) {\n"
-                + "        " + exampleName + " created = createUseCase.create(new Create" + exampleName + "Command(request.value()));\n"
+                + "        " + exampleName + " created = createUseCase.create(new Create" + exampleName + "Command(" + requestAccessList(exampleSpec.fields()) + "));\n"
                 + "        return " + exampleName + "Response.fromDomain(created);\n"
                 + "    }\n\n"
                 + "    @PutMapping(\"/{id}\")\n"
                 + "    public " + exampleName + "Response update(@PathVariable UUID id, @Valid @RequestBody Update" + exampleName + "Request request) {\n"
                 + "        try {\n"
-                + "            " + exampleName + " updated = updateUseCase.update(new Update" + exampleName + "Command(id, request.value()));\n"
+                + "            " + exampleName + " updated = updateUseCase.update(new Update" + exampleName + "Command(id, " + requestAccessList(exampleSpec.fields()) + "));\n"
                 + "            return " + exampleName + "Response.fromDomain(updated);\n"
                 + "        } catch (IllegalArgumentException exception) {\n"
                 + "            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, exception.getMessage(), exception);\n"
@@ -1035,8 +1009,8 @@ public class HexScaffoldService {
                 + "                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, \"" + exampleName + " not found\"));\n"
                 + "    }\n\n"
                 + "    @GetMapping\n"
-                + "    public List<" + exampleName + "Response> find(@RequestParam(required = false) String value) {\n"
-                + "        return searchUseCase.search(new Search" + exampleName + "Query(value)).stream()\n"
+                + "    public List<" + exampleName + "Response> find(" + requestParams(exampleSpec.fields()) + ") {\n"
+                + "        return searchUseCase.search(new Search" + exampleName + "Query(" + joinedFieldNames(exampleSpec.fields()) + ")).stream()\n"
                 + "                .map(" + exampleName + "Response::fromDomain)\n"
                 + "                .toList();\n"
                 + "    }\n"
@@ -1098,58 +1072,33 @@ public class HexScaffoldService {
      * @param exampleName nombre de la entidad
      * @return contenido textual del test
      */
-    private static String applicationServiceTest(String basePackage, String exampleName) {
-        return """
-                package %s.application.service;
-
-                import org.junit.jupiter.api.Test;
-                import java.util.List;
-                import static org.assertj.core.api.Assertions.assertThat;
-                import %s.application.port.in.Create%sCommand;
-                import %s.application.port.in.Search%sQuery;
-                import %s.application.port.in.Update%sCommand;
-                import %s.infrastructure.adapters.out.memory.InMemory%sRepository;
-                import %s.domain.%s;
-
-                class CreateAndUpdate%sServiceTest {
-
-                    @Test
-                    void shouldCreateUpdateAndFilterEntities() {
-                        InMemory%sRepository repository = new InMemory%sRepository();
-                        Create%sService createService = new Create%sService(repository);
-                        Update%sService updateService = new Update%sService(repository);
-                        Get%sByIdService getByIdService = new Get%sByIdService(repository);
-                        Search%sService searchService = new Search%sService(repository);
-
-                        %s created = createService.create(new Create%sCommand("Hola"));
-                        %s updated = updateService.update(new Update%sCommand(created.id(), "Hola Mundo"));
-                        List<%s> filtered = searchService.search(new Search%sQuery("mundo"));
-
-                        assertThat(getByIdService.getById(created.id())).contains(updated);
-                        assertThat(filtered).containsExactly(updated);
-                        assertThat(updated.updatedAt()).isAfterOrEqualTo(updated.createdAt());
-                    }
-                }
-                """.formatted(
-                basePackage,
-                basePackage, exampleName,
-                basePackage, exampleName,
-                basePackage, exampleName,
-                basePackage, exampleName,
-                basePackage, exampleName,
-                exampleName,
-                exampleName,
-                exampleName, exampleName,
-                exampleName, exampleName,
-                exampleName, exampleName,
-                exampleName, exampleName,
-                exampleName, exampleName,
-                exampleName, exampleName,
-                exampleName,
-                exampleName,
-                exampleName, exampleName,
-                exampleName, exampleName,
-                exampleName, exampleName);
+    private static String applicationServiceTest(String basePackage, ExampleSpec exampleSpec) {
+        String exampleName = exampleSpec.name();
+        return "package " + basePackage + ".application.service;\n\n"
+                + "import org.junit.jupiter.api.Test;\n"
+                + "import java.util.List;\n"
+                + "import static org.assertj.core.api.Assertions.assertThat;\n"
+                + "import " + basePackage + ".application.port.in.Create" + exampleName + "Command;\n"
+                + "import " + basePackage + ".application.port.in.Search" + exampleName + "Query;\n"
+                + "import " + basePackage + ".application.port.in.Update" + exampleName + "Command;\n"
+                + "import " + basePackage + ".infrastructure.adapters.out.memory.InMemory" + exampleName + "Repository;\n"
+                + "import " + basePackage + ".domain." + exampleName + ";\n\n"
+                + "class CreateAndUpdate" + exampleName + "ServiceTest {\n\n"
+                + "    @Test\n"
+                + "    void shouldCreateUpdateAndFilterEntities() {\n"
+                + "        InMemory" + exampleName + "Repository repository = new InMemory" + exampleName + "Repository();\n"
+                + "        Create" + exampleName + "Service createService = new Create" + exampleName + "Service(repository);\n"
+                + "        Update" + exampleName + "Service updateService = new Update" + exampleName + "Service(repository);\n"
+                + "        Get" + exampleName + "ByIdService getByIdService = new Get" + exampleName + "ByIdService(repository);\n"
+                + "        Search" + exampleName + "Service searchService = new Search" + exampleName + "Service(repository);\n\n"
+                + "        " + exampleName + " created = createService.create(new Create" + exampleName + "Command(" + testValueList(exampleSpec.fields(), false) + "));\n"
+                + "        " + exampleName + " updated = updateService.update(new Update" + exampleName + "Command(created.id(), " + testValueList(exampleSpec.fields(), true) + "));\n"
+                + "        List<" + exampleName + "> filtered = searchService.search(new Search" + exampleName + "Query(" + searchValueList(exampleSpec.fields()) + "));\n\n"
+                + "        assertThat(getByIdService.getById(created.id())).contains(updated);\n"
+                + "        assertThat(filtered).containsExactly(updated);\n"
+                + "        assertThat(updated.updatedAt()).isAfterOrEqualTo(updated.createdAt());\n"
+                + "    }\n"
+                + "}\n";
     }
 
     /**
@@ -1161,7 +1110,8 @@ public class HexScaffoldService {
      * @param route segmento principal de la URL
      * @return contenido textual del test
      */
-    private static String controllerTest(String basePackage, String rootBasePackage, String exampleName, String projectClassName, String route) {
+    private static String controllerTest(String basePackage, String rootBasePackage, ExampleSpec exampleSpec, String projectClassName, String route) {
+        String exampleName = exampleSpec.name();
         return """
                 package %s.infrastructure.adapters.in.rest;
 
@@ -1196,9 +1146,9 @@ public class HexScaffoldService {
                     void shouldExecuteCrudFlow() throws Exception {
                         String createResponse = mockMvc.perform(post("/api/v1/%s")
                                         .contentType(MediaType.APPLICATION_JSON)
-                                        .content("{\\"value\\":\\"Hola\\"}"))
+                                        .content("%s"))
                                 .andExpect(status().isCreated())
-                                .andExpect(jsonPath("$.value").value("Hola"))
+                                .andExpect(jsonPath("$.%s").value(%s))
                                 .andReturn()
                                 .getResponse()
                                 .getContentAsString();
@@ -1209,17 +1159,17 @@ public class HexScaffoldService {
                         mockMvc.perform(get("/api/v1/%s/{id}", id))
                                 .andExpect(status().isOk())
                                 .andExpect(jsonPath("$.id").value(id))
-                                .andExpect(jsonPath("$.value").value("Hola"));
+                                .andExpect(jsonPath("$.%s").value(%s));
 
-                        mockMvc.perform(get("/api/v1/%s").param("value", "hol"))
+                        mockMvc.perform(get("/api/v1/%s")%s)
                                 .andExpect(status().isOk())
                                 .andExpect(jsonPath("$[0].id").value(id));
 
                         String updateResponse = mockMvc.perform(put("/api/v1/%s/{id}", id)
                                         .contentType(MediaType.APPLICATION_JSON)
-                                        .content("{\\"value\\":\\"Hola Mundo\\"}"))
+                                        .content("%s"))
                                 .andExpect(status().isOk())
-                                .andExpect(jsonPath("$.value").value("Hola Mundo"))
+                                .andExpect(jsonPath("$.%s").value(%s))
                                 .andReturn()
                                 .getResponse()
                                 .getContentAsString();
@@ -1232,7 +1182,7 @@ public class HexScaffoldService {
                     void shouldRejectBlankValueOnCreate() throws Exception {
                         mockMvc.perform(post("/api/v1/%s")
                                         .contentType(MediaType.APPLICATION_JSON)
-                                        .content("{\\"value\\":\\"\\"}"))
+                                        .content("%s"))
                                 .andExpect(status().isBadRequest());
                     }
 
@@ -1242,6 +1192,227 @@ public class HexScaffoldService {
                                 .andExpect(status().isNotFound());
                     }
                 }
-                """.formatted(basePackage, rootBasePackage, projectClassName, projectClassName, exampleName, route, route, route, route, route, route);
+                """.formatted(
+                basePackage,
+                rootBasePackage,
+                projectClassName,
+                projectClassName,
+                exampleName,
+                route,
+                jsonPayload(exampleSpec.fields(), false, false),
+                exampleSpec.fields().getFirst().name(),
+                jsonAssertLiteral(exampleSpec.fields().getFirst(), false),
+                route,
+                exampleSpec.fields().getFirst().name(),
+                jsonAssertLiteral(exampleSpec.fields().getFirst(), false),
+                route,
+                searchParams(exampleSpec.fields()),
+                route,
+                jsonPayload(exampleSpec.fields(), true, false),
+                exampleSpec.fields().getFirst().name(),
+                jsonAssertLiteral(exampleSpec.fields().getFirst(), true),
+                route,
+                jsonPayload(exampleSpec.fields(), false, true),
+                route);
+    }
+
+    private static String importsForFields(List<ExampleField> fields, boolean includeTimestamps) {
+        StringBuilder builder = new StringBuilder();
+        if (includeTimestamps) {
+            builder.append("import java.time.Instant;\n");
+        }
+        if (fields.stream().anyMatch(field -> field.type().equals("BigDecimal"))) {
+            builder.append("import java.math.BigDecimal;\n");
+        }
+        if (fields.stream().anyMatch(field -> field.type().equals("UUID"))) {
+            builder.append("import java.util.UUID;\n");
+        }
+        if (fields.stream().anyMatch(field -> field.type().equals("LocalDate"))) {
+            builder.append("import java.time.LocalDate;\n");
+        }
+        if (fields.stream().anyMatch(field -> field.type().equals("Instant")) && !includeTimestamps) {
+            builder.append("import java.time.Instant;\n");
+        }
+        if (builder.length() > 0) {
+            builder.append('\n');
+        }
+        return builder.toString();
+    }
+
+    private static String validationImports(List<ExampleField> fields) {
+        if (fields.stream().noneMatch(field -> field.type().equals("String"))) {
+            return importsForFields(fields, false);
+        }
+        return "import jakarta.validation.constraints.NotBlank;\n" + importsForFields(fields, false) + "\n";
+    }
+
+    private static String joinedFieldDeclarations(List<ExampleField> fields) {
+        return fields.stream().map(field -> field.type() + " " + field.name()).reduce((a, b) -> a + ", " + b).orElse("");
+    }
+
+    private static String requestFieldDeclarations(List<ExampleField> fields) {
+        return fields.stream()
+                .map(field -> (field.type().equals("String") ? "@NotBlank " : "") + field.type() + " " + field.name())
+                .reduce((a, b) -> a + ", " + b)
+                .orElse("");
+    }
+
+    private static String joinedFieldNames(List<ExampleField> fields) {
+        return fields.stream().map(ExampleField::name).reduce((a, b) -> a + ", " + b).orElse("");
+    }
+
+    private static String commandAccessList(List<ExampleField> fields) {
+        return fields.stream().map(field -> "command." + field.name() + "()").reduce((a, b) -> a + ", " + b).orElse("");
+    }
+
+    private static String requestAccessList(List<ExampleField> fields) {
+        return fields.stream().map(field -> "request." + field.name() + "()").reduce((a, b) -> a + ", " + b).orElse("");
+    }
+
+    private static String entityFieldAccessList(List<ExampleField> fields) {
+        return fields.stream().map(field -> "entity." + field.name() + "()").reduce((a, b) -> a + ", " + b).orElse("");
+    }
+
+    private static String stringValidations(List<ExampleField> fields) {
+        StringBuilder builder = new StringBuilder();
+        for (ExampleField field : fields) {
+            if (!field.type().equals("String")) {
+                continue;
+            }
+            builder.append("        if (").append(field.name()).append(" == null || ").append(field.name()).append(".isBlank()) {\n");
+            builder.append("            throw new IllegalArgumentException(\"").append(field.name()).append(" must not be blank\");\n");
+            builder.append("        }\n");
+        }
+        return builder.toString();
+    }
+
+    private static String searchPredicate(List<ExampleField> fields) {
+        return fields.stream().map(HexScaffoldService::fieldPredicate).reduce((a, b) -> a + " && " + b).orElse("true");
+    }
+
+    private static String fieldPredicate(ExampleField field) {
+        if (field.type().equals("String")) {
+            return "(query." + field.name() + "() == null || entity." + field.name() + "().toLowerCase().contains(query." + field.name() + "().toLowerCase()))";
+        }
+        return "(query." + field.name() + "() == null || entity." + field.name() + "().equals(query." + field.name() + "()))";
+    }
+
+    private static String requestParams(List<ExampleField> fields) {
+        return fields.stream()
+                .map(field -> "@RequestParam(required = false) " + field.type() + " " + field.name())
+                .reduce((a, b) -> a + ", " + b)
+                .orElse("");
+    }
+
+    private static String testValueList(List<ExampleField> fields, boolean updated) {
+        return fields.stream().map(field -> javaLiteral(field, updated)).reduce((a, b) -> a + ", " + b).orElse("");
+    }
+
+    private static String searchValueList(List<ExampleField> fields) {
+        return fields.stream()
+                .map(field -> field.type().equals("String") ? javaLiteral(field, true) : "null")
+                .reduce((a, b) -> a + ", " + b)
+                .orElse("");
+    }
+
+    private static String jsonPayload(List<ExampleField> fields, boolean updated, boolean blankFirstString) {
+        StringBuilder builder = new StringBuilder("{");
+        for (int i = 0; i < fields.size(); i++) {
+            ExampleField field = fields.get(i);
+            builder.append("\\\"").append(field.name()).append("\\\":");
+            if (blankFirstString && i == 0 && field.type().equals("String")) {
+                builder.append("\\\"\\\"");
+            } else {
+                builder.append(jsonLiteral(field, updated));
+            }
+            if (i < fields.size() - 1) {
+                builder.append(",");
+            }
+        }
+        builder.append("}");
+        return builder.toString();
+    }
+
+    private static String searchParams(List<ExampleField> fields) {
+        StringBuilder builder = new StringBuilder();
+        for (ExampleField field : fields) {
+            if (!field.type().equals("String")) {
+                continue;
+            }
+            builder.append(".param(\"").append(field.name()).append("\", ").append(jsonAssertLiteral(field, false)).append(")");
+            break;
+        }
+        return builder.toString();
+    }
+
+    private static String javaLiteral(ExampleField field, boolean updated) {
+        return switch (field.type()) {
+            case "String" -> "\"" + (updated ? field.name() + "Updated" : capitalize(field.name())) + "\"";
+            case "Integer" -> updated ? "42" : "21";
+            case "Long" -> updated ? "42L" : "21L";
+            case "Boolean" -> updated ? "false" : "true";
+            case "BigDecimal" -> "new java.math.BigDecimal(\"" + (updated ? "99.99" : "49.99") + "\")";
+            case "UUID" -> "java.util.UUID.fromString(\"" + (updated ? "11111111-1111-1111-1111-111111111112" : "11111111-1111-1111-1111-111111111111") + "\")";
+            case "Instant" -> "java.time.Instant.parse(\"2026-01-0" + (updated ? "2" : "1") + "T10:15:30Z\")";
+            case "LocalDate" -> "java.time.LocalDate.parse(\"2026-01-0" + (updated ? "2" : "1") + "\")";
+            default -> throw new IllegalArgumentException("Tipo no soportado: " + field.type());
+        };
+    }
+
+    private static String jsonLiteral(ExampleField field, boolean updated) {
+        return switch (field.type()) {
+            case "String", "UUID", "Instant", "LocalDate" -> "\\\"" + jsonAssertLiteral(field, updated).replace("\"", "") + "\\\"";
+            case "Integer", "Long", "BigDecimal" -> jsonAssertLiteral(field, updated);
+            case "Boolean" -> updated ? "false" : "true";
+            default -> throw new IllegalArgumentException("Tipo no soportado: " + field.type());
+        };
+    }
+
+    private static String jsonAssertLiteral(ExampleField field, boolean updated) {
+        return switch (field.type()) {
+            case "String" -> "\"" + (updated ? field.name() + "Updated" : capitalize(field.name())) + "\"";
+            case "Integer" -> updated ? "42" : "21";
+            case "Long" -> updated ? "42" : "21";
+            case "Boolean" -> updated ? "false" : "true";
+            case "BigDecimal" -> updated ? "99.99" : "49.99";
+            case "UUID" -> "\"" + (updated ? "11111111-1111-1111-1111-111111111112" : "11111111-1111-1111-1111-111111111111") + "\"";
+            case "Instant" -> "\"" + "2026-01-0" + (updated ? "2" : "1") + "T10:15:30Z\"";
+            case "LocalDate" -> "\"" + "2026-01-0" + (updated ? "2" : "1") + "\"";
+            default -> throw new IllegalArgumentException("Tipo no soportado: " + field.type());
+        };
+    }
+
+    private static String sampleRequestPayload(List<ExampleField> fields, boolean updated) {
+        StringBuilder builder = new StringBuilder("{");
+        for (int i = 0; i < fields.size(); i++) {
+            ExampleField field = fields.get(i);
+            builder.append("\"").append(field.name()).append("\":").append(sampleJsonValue(field, updated));
+            if (i < fields.size() - 1) {
+                builder.append(", ");
+            }
+        }
+        builder.append("}");
+        return builder.toString();
+    }
+
+    private static String sampleFilterQuery(List<ExampleField> fields) {
+        for (ExampleField field : fields) {
+            if (field.type().equals("String")) {
+                return "?" + field.name() + "=" + capitalize(field.name()).toLowerCase(Locale.ROOT);
+            }
+        }
+        return "";
+    }
+
+    private static String sampleJsonValue(ExampleField field, boolean updated) {
+        return switch (field.type()) {
+            case "String", "UUID", "Instant", "LocalDate" -> "\"" + jsonAssertLiteral(field, updated).replace("\"", "") + "\"";
+            case "Integer", "Long", "BigDecimal", "Boolean" -> jsonAssertLiteral(field, updated);
+            default -> throw new IllegalArgumentException("Tipo no soportado: " + field.type());
+        };
+    }
+
+    private static String capitalize(String value) {
+        return Character.toUpperCase(value.charAt(0)) + value.substring(1);
     }
 }

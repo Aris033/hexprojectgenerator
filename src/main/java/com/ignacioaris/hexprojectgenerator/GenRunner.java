@@ -41,18 +41,18 @@ public class GenRunner implements CommandLineRunner {
     @Override
     public void run(String... args) throws Exception {
         Map<String, String> cli = parseArgs(args);
+        GeneratorRequest request;
 
         if (cli.isEmpty() && LocalGeneratorPreset.ENABLED) {
-            cli = presetArgs();
+            request = presetRequest();
             System.out.println("Usando configuracion local de LocalGeneratorPreset.");
-        }
-
-        if (cli.isEmpty()) {
+        } else if (cli.isEmpty()) {
             printUsage();
             return;
+        } else {
+            request = normalize(cli);
         }
 
-        GeneratorRequest request = normalize(cli);
         Path outDir = generator.generate(request);
 
         System.out.println("\nProyecto hexagonal generado en: " + outDir.toAbsolutePath());
@@ -73,7 +73,7 @@ public class GenRunner implements CommandLineRunner {
         String groupId = cli.getOrDefault("groupId", cli.getOrDefault("g", "com.example")).trim();
         String artifactId = cli.getOrDefault("artifactId", cli.getOrDefault("a", ""));
         String output = cli.getOrDefault("output", cli.getOrDefault("o", "")).trim();
-        List<String> exampleNames = parseExampleNames(cli);
+        List<ExampleSpec> exampleSpecs = parseExampleSpecs(cli);
 
         project = normalizeProjectName(project);
         groupId = normalizeGroupId(groupId);
@@ -83,7 +83,25 @@ public class GenRunner implements CommandLineRunner {
                 ? Paths.get("target", "generated-sources", "hex")
                 : Paths.get(output);
 
-        return new GeneratorRequest(project, groupId, artifactId, exampleNames, outputDirectory);
+        return new GeneratorRequest(project, groupId, artifactId, exampleSpecs, outputDirectory);
+    }
+
+    /**
+     * Construye una peticion directamente desde el preset local preservando su estructura tipada.
+     *
+     * @return peticion lista para generar el proyecto
+     */
+    private static GeneratorRequest presetRequest() {
+        String project = normalizeProjectName(LocalGeneratorPreset.PROJECT);
+        String groupId = normalizeGroupId(LocalGeneratorPreset.GROUP_ID);
+        String artifactId = LocalGeneratorPreset.ARTIFACT_ID.isBlank()
+                ? toKebab(project)
+                : toKebab(LocalGeneratorPreset.ARTIFACT_ID);
+        validateArtifactId(artifactId);
+        Path outputDirectory = LocalGeneratorPreset.OUTPUT_DIR == null || LocalGeneratorPreset.OUTPUT_DIR.isBlank()
+                ? Paths.get("target", "generated-sources", "hex")
+                : Paths.get(LocalGeneratorPreset.OUTPUT_DIR.trim());
+        return new GeneratorRequest(project, groupId, artifactId, presetExamples(), outputDirectory);
     }
 
     /**
@@ -109,19 +127,28 @@ public class GenRunner implements CommandLineRunner {
      * @param cli mapa de argumentos parseados
      * @return lista de entidades a generar
      */
-    private static List<String> parseExampleNames(Map<String, String> cli) {
+    private static List<ExampleSpec> parseExampleSpecs(Map<String, String> cli) {
         String rawExamples = cli.getOrDefault("example", cli.getOrDefault("e", "Example")).trim();
-        List<String> examples = new ArrayList<>();
+        List<ExampleSpec> examples = new ArrayList<>();
         for (String item : rawExamples.split(",")) {
             String normalized = upperCamel(item.trim());
             if (!normalized.isBlank()) {
-                examples.add(normalized);
+                examples.add(new ExampleSpec(normalized, defaultFields()));
             }
         }
         if (examples.isEmpty()) {
-            examples.add("Example");
+            examples.add(new ExampleSpec("Example", defaultFields()));
         }
         return examples;
+    }
+
+    /**
+     * Devuelve la estructura minima por defecto para ejemplos sin definicion explicita.
+     *
+     * @return lista de campos base
+     */
+    private static List<ExampleField> defaultFields() {
+        return List.of(new ExampleField("value", "String"));
     }
 
     /**
@@ -223,7 +250,8 @@ public class GenRunner implements CommandLineRunner {
         putIfPresent(out, "project", LocalGeneratorPreset.PROJECT);
         putIfPresent(out, "groupId", LocalGeneratorPreset.GROUP_ID);
         putIfPresent(out, "artifactId", LocalGeneratorPreset.ARTIFACT_ID);
-        putIfPresent(out, "example", presetExamples());
+        List<ExampleSpec> presetExamples = presetExamples();
+        putIfPresent(out, "example", presetExamples.stream().map(ExampleSpec::name).reduce((a, b) -> a + "," + b).orElse("Example"));
         putIfPresent(out, "output", LocalGeneratorPreset.OUTPUT_DIR);
         return out;
     }
@@ -233,7 +261,7 @@ public class GenRunner implements CommandLineRunner {
      *
      * @return lista separada por comas con los ejemplos activos
      */
-    private static String presetExamples() {
+    private static List<ExampleSpec> presetExamples() {
         List<Field> exampleFields = new ArrayList<>();
         for (Field field : LocalGeneratorPreset.class.getDeclaredFields()) {
             if (!Modifier.isStatic(field.getModifiers())) {
@@ -248,21 +276,69 @@ public class GenRunner implements CommandLineRunner {
         exampleFields.sort(Comparator.comparingInt(field ->
                 Integer.parseInt(field.getName().substring("EXAMPLE_".length()))));
 
-        List<String> examples = new ArrayList<>();
+        List<ExampleSpec> examples = new ArrayList<>();
         for (Field field : exampleFields) {
             try {
                 Object value = field.get(null);
                 if (value instanceof String text && !text.isBlank()) {
-                    examples.add(text.trim());
+                    String suffix = field.getName().substring("EXAMPLE_".length());
+                    examples.add(new ExampleSpec(upperCamel(text.trim()), parseStructure(presetStructureFor(suffix))));
                 }
             } catch (IllegalAccessException exception) {
                 throw new IllegalStateException("No se pudo leer " + field.getName(), exception);
             }
         }
         if (examples.isEmpty()) {
-            examples.add("Example");
+            examples.add(new ExampleSpec("Example", defaultFields()));
         }
-        return String.join(",", examples);
+        return examples;
+    }
+
+    /**
+     * Recupera la estructura tipada asociada a un `EXAMPLE_n`.
+     *
+     * @param suffix indice del example
+     * @return estructura cruda o la estructura por defecto
+     */
+    private static String presetStructureFor(String suffix) {
+        try {
+            Field structureField = LocalGeneratorPreset.class.getDeclaredField("STRUCTURE_" + suffix);
+            Object value = structureField.get(null);
+            if (value instanceof String text && !text.isBlank()) {
+                return text.trim();
+            }
+        } catch (NoSuchFieldException | IllegalAccessException ignored) {
+            // Si no existe una estructura declarada, se usa la minima por defecto.
+        }
+        return "value:String";
+    }
+
+    /**
+     * Convierte una estructura textual a una lista de campos tipados validados.
+     *
+     * @param rawStructure estructura en formato campo:Tipo
+     * @return lista de campos tipados
+     */
+    private static List<ExampleField> parseStructure(String rawStructure) {
+        List<ExampleField> fields = new ArrayList<>();
+        for (String token : rawStructure.split(",")) {
+            String trimmed = token.trim();
+            if (trimmed.isBlank()) {
+                continue;
+            }
+            int separator = trimmed.indexOf(':');
+            if (separator <= 0 || separator == trimmed.length() - 1) {
+                throw new IllegalArgumentException("La estructura debe usar formato campo:Tipo.");
+            }
+            fields.add(new ExampleField(
+                    trimmed.substring(0, separator).trim(),
+                    trimmed.substring(separator + 1).trim()
+            ));
+        }
+        if (fields.isEmpty()) {
+            return defaultFields();
+        }
+        return fields;
     }
 
     /**

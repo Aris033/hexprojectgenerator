@@ -9,14 +9,14 @@ import java.util.List;
  * @param projectName nombre visible del proyecto
  * @param groupId groupId Maven base
  * @param artifactId artifactId Maven y carpeta final
- * @param exampleNames nombres de las entidades de ejemplo
+ * @param exampleSpecs entidades de ejemplo con su estructura tipada
  * @param outputDirectory carpeta base donde se escribira el scaffold
  */
 public record GeneratorRequest(
         String projectName,
         String groupId,
         String artifactId,
-        List<String> exampleNames,
+        List<ExampleSpec> exampleSpecs,
         Path outputDirectory
 ) {
 }
