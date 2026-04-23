@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Locale;
 
 @Service
@@ -23,9 +24,8 @@ public class HexScaffoldService {
     public Path generate(GeneratorRequest request) throws IOException {
         String basePackage = request.groupId() + "." + toPackage(request.artifactId());
         String projectClassName = toUpperCamelPreservingExisting(request.projectName());
-        String exampleName = request.exampleName();
-        String exampleRoute = GenRunner.toKebab(exampleName);
-
+        List<String> exampleNames = request.exampleNames();
+        boolean featureMode = exampleNames.size() > 1;
         Path root = request.outputDirectory().resolve(request.artifactId());
         deleteIfExists(root);
         Path mainJava = root.resolve("src/main/java");
@@ -36,66 +36,88 @@ public class HexScaffoldService {
         Files.createDirectories(mainRes);
         Files.createDirectories(testJava);
 
-        Path pkgDomain = pkg(mainJava, basePackage + ".domain");
-        Path pkgPortIn = pkg(mainJava, basePackage + ".application.port.in");
-        Path pkgPortOut = pkg(mainJava, basePackage + ".application.port.out");
-        Path pkgAppService = pkg(mainJava, basePackage + ".application.service");
-        Path pkgRest = pkg(mainJava, basePackage + ".infrastructure.adapters.in.rest");
-        Path pkgRestDto = pkg(mainJava, basePackage + ".infrastructure.adapters.in.rest.dto");
-        Path pkgOutMemory = pkg(mainJava, basePackage + ".infrastructure.adapters.out.memory");
         Path pkgBootstrap = pkg(mainJava, basePackage + ".bootstrap");
 
         Path testBootstrap = pkg(testJava, basePackage + ".bootstrap");
-        Path testApplication = pkg(testJava, basePackage + ".application.service");
-        Path testRest = pkg(testJava, basePackage + ".infrastructure.adapters.in.rest");
 
         write(root.resolve(".gitignore"), gitignore());
         write(root.resolve(".editorconfig"), editorConfig());
         write(root.resolve("Dockerfile"), dockerfile(request.artifactId()));
-        write(root.resolve("README.md"), readme(request, basePackage, exampleRoute));
+        write(root.resolve("README.md"), readme(request, basePackage, featureMode));
         write(root.resolve("pom.xml"), pomXml(request.groupId(), request.artifactId(), request.projectName()));
         write(mainRes.resolve("application.yml"), appYaml(request.artifactId()));
-
-        write(pkgDomain.resolve("package-info.java"), packageInfo(basePackage + ".domain", "Contiene el modelo de dominio y sus reglas puras."));
-        write(pkgPortIn.resolve("package-info.java"), packageInfo(basePackage + ".application.port.in", "Define los casos de uso y sus comandos de entrada."));
-        write(pkgPortOut.resolve("package-info.java"), packageInfo(basePackage + ".application.port.out", "Define los puertos de salida que la aplicacion necesita."));
-        write(pkgAppService.resolve("package-info.java"), packageInfo(basePackage + ".application.service", "Implementa la logica de aplicacion y orquesta el dominio."));
-        write(pkgRest.resolve("package-info.java"), packageInfo(basePackage + ".infrastructure.adapters.in.rest", "Expone la API REST y traduce HTTP hacia los casos de uso."));
-        write(pkgRestDto.resolve("package-info.java"), packageInfo(basePackage + ".infrastructure.adapters.in.rest.dto", "DTOs de entrada y salida de la API REST."));
-        write(pkgOutMemory.resolve("package-info.java"), packageInfo(basePackage + ".infrastructure.adapters.out.memory", "Implementaciones en memoria de los puertos de salida."));
         write(pkgBootstrap.resolve("package-info.java"), packageInfo(basePackage + ".bootstrap", "Punto de arranque y configuracion de Spring Boot."));
 
-        write(pkgDomain.resolve(exampleName + ".java"), domainEntity(basePackage, exampleName));
-
-        write(pkgPortIn.resolve("Create" + exampleName + "Command.java"), createCommand(basePackage, exampleName));
-        write(pkgPortIn.resolve("Update" + exampleName + "Command.java"), updateCommand(basePackage, exampleName));
-        write(pkgPortIn.resolve("Search" + exampleName + "Query.java"), searchQuery(basePackage, exampleName));
-        write(pkgPortIn.resolve("Create" + exampleName + "UseCase.java"), createUseCase(basePackage, exampleName));
-        write(pkgPortIn.resolve("Update" + exampleName + "UseCase.java"), updateUseCase(basePackage, exampleName));
-        write(pkgPortIn.resolve("Get" + exampleName + "ByIdUseCase.java"), getByIdUseCase(basePackage, exampleName));
-        write(pkgPortIn.resolve("Search" + exampleName + "UseCase.java"), searchUseCase(basePackage, exampleName));
-
-        write(pkgPortOut.resolve(exampleName + "Repository.java"), repositoryPort(basePackage, exampleName));
-
-        write(pkgAppService.resolve("Create" + exampleName + "Service.java"), createService(basePackage, exampleName));
-        write(pkgAppService.resolve("Update" + exampleName + "Service.java"), updateService(basePackage, exampleName));
-        write(pkgAppService.resolve("Get" + exampleName + "ByIdService.java"), getByIdService(basePackage, exampleName));
-        write(pkgAppService.resolve("Search" + exampleName + "Service.java"), searchService(basePackage, exampleName));
-
-        write(pkgOutMemory.resolve("InMemory" + exampleName + "Repository.java"), memoryRepository(basePackage, exampleName));
-
-        write(pkgRestDto.resolve("Create" + exampleName + "Request.java"), createRequest(basePackage, exampleName));
-        write(pkgRestDto.resolve("Update" + exampleName + "Request.java"), updateRequest(basePackage, exampleName));
-        write(pkgRestDto.resolve(exampleName + "Response.java"), responseDto(basePackage, exampleName));
-
-        write(pkgRest.resolve(exampleName + "Controller.java"), restController(basePackage, exampleName, exampleRoute));
         write(pkgBootstrap.resolve(projectClassName + "Application.java"), appMain(basePackage, projectClassName));
-
         write(testBootstrap.resolve(projectClassName + "ApplicationTests.java"), applicationContextTest(basePackage, projectClassName));
-        write(testApplication.resolve("CreateAndUpdate" + exampleName + "ServiceTest.java"), applicationServiceTest(basePackage, exampleName));
-        write(testRest.resolve(exampleName + "ControllerTest.java"), controllerTest(basePackage, exampleName, projectClassName, exampleRoute));
+
+        for (String exampleName : exampleNames) {
+            String featureBasePackage = featureMode
+                    ? basePackage + ".modules." + toPackage(GenRunner.toKebab(exampleName))
+                    : basePackage;
+            generateExampleScaffold(mainJava, testJava, basePackage, featureBasePackage, exampleName, projectClassName);
+        }
 
         return root;
+    }
+
+    /**
+     * Genera todos los artefactos asociados a una entidad concreta.
+     *
+     * @param mainJava raiz de codigo de produccion
+     * @param testJava raiz de codigo de pruebas
+     * @param featureBasePackage package base efectivo de la entidad
+     * @param exampleName nombre de la entidad
+     * @param projectClassName nombre de la clase Application
+     * @throws IOException si falla alguna escritura
+     */
+    private void generateExampleScaffold(
+            Path mainJava,
+            Path testJava,
+            String rootBasePackage,
+            String featureBasePackage,
+            String exampleName,
+            String projectClassName
+    ) throws IOException {
+        String exampleRoute = GenRunner.toKebab(exampleName);
+        Path pkgDomain = pkg(mainJava, featureBasePackage + ".domain");
+        Path pkgPortIn = pkg(mainJava, featureBasePackage + ".application.port.in");
+        Path pkgPortOut = pkg(mainJava, featureBasePackage + ".application.port.out");
+        Path pkgAppService = pkg(mainJava, featureBasePackage + ".application.service");
+        Path pkgRest = pkg(mainJava, featureBasePackage + ".infrastructure.adapters.in.rest");
+        Path pkgRestDto = pkg(mainJava, featureBasePackage + ".infrastructure.adapters.in.rest.dto");
+        Path pkgOutMemory = pkg(mainJava, featureBasePackage + ".infrastructure.adapters.out.memory");
+        Path testApplication = pkg(testJava, featureBasePackage + ".application.service");
+        Path testRest = pkg(testJava, featureBasePackage + ".infrastructure.adapters.in.rest");
+
+        write(pkgDomain.resolve("package-info.java"), packageInfo(featureBasePackage + ".domain", "Contiene el modelo de dominio y sus reglas puras."));
+        write(pkgPortIn.resolve("package-info.java"), packageInfo(featureBasePackage + ".application.port.in", "Define los casos de uso y sus comandos de entrada."));
+        write(pkgPortOut.resolve("package-info.java"), packageInfo(featureBasePackage + ".application.port.out", "Define los puertos de salida que la aplicacion necesita."));
+        write(pkgAppService.resolve("package-info.java"), packageInfo(featureBasePackage + ".application.service", "Implementa la logica de aplicacion y orquesta el dominio."));
+        write(pkgRest.resolve("package-info.java"), packageInfo(featureBasePackage + ".infrastructure.adapters.in.rest", "Expone la API REST y traduce HTTP hacia los casos de uso."));
+        write(pkgRestDto.resolve("package-info.java"), packageInfo(featureBasePackage + ".infrastructure.adapters.in.rest.dto", "DTOs de entrada y salida de la API REST."));
+        write(pkgOutMemory.resolve("package-info.java"), packageInfo(featureBasePackage + ".infrastructure.adapters.out.memory", "Implementaciones en memoria de los puertos de salida."));
+
+        write(pkgDomain.resolve(exampleName + ".java"), domainEntity(featureBasePackage, exampleName));
+        write(pkgPortIn.resolve("Create" + exampleName + "Command.java"), createCommand(featureBasePackage, exampleName));
+        write(pkgPortIn.resolve("Update" + exampleName + "Command.java"), updateCommand(featureBasePackage, exampleName));
+        write(pkgPortIn.resolve("Search" + exampleName + "Query.java"), searchQuery(featureBasePackage, exampleName));
+        write(pkgPortIn.resolve("Create" + exampleName + "UseCase.java"), createUseCase(featureBasePackage, exampleName));
+        write(pkgPortIn.resolve("Update" + exampleName + "UseCase.java"), updateUseCase(featureBasePackage, exampleName));
+        write(pkgPortIn.resolve("Get" + exampleName + "ByIdUseCase.java"), getByIdUseCase(featureBasePackage, exampleName));
+        write(pkgPortIn.resolve("Search" + exampleName + "UseCase.java"), searchUseCase(featureBasePackage, exampleName));
+        write(pkgPortOut.resolve(exampleName + "Repository.java"), repositoryPort(featureBasePackage, exampleName));
+        write(pkgAppService.resolve("Create" + exampleName + "Service.java"), createService(featureBasePackage, exampleName));
+        write(pkgAppService.resolve("Update" + exampleName + "Service.java"), updateService(featureBasePackage, exampleName));
+        write(pkgAppService.resolve("Get" + exampleName + "ByIdService.java"), getByIdService(featureBasePackage, exampleName));
+        write(pkgAppService.resolve("Search" + exampleName + "Service.java"), searchService(featureBasePackage, exampleName));
+        write(pkgOutMemory.resolve("InMemory" + exampleName + "Repository.java"), memoryRepository(featureBasePackage, exampleName));
+        write(pkgRestDto.resolve("Create" + exampleName + "Request.java"), createRequest(featureBasePackage, exampleName));
+        write(pkgRestDto.resolve("Update" + exampleName + "Request.java"), updateRequest(featureBasePackage, exampleName));
+        write(pkgRestDto.resolve(exampleName + "Response.java"), responseDto(featureBasePackage, exampleName));
+        write(pkgRest.resolve(exampleName + "Controller.java"), restController(featureBasePackage, exampleName, exampleRoute));
+        write(testApplication.resolve("CreateAndUpdate" + exampleName + "ServiceTest.java"), applicationServiceTest(featureBasePackage, exampleName));
+        write(testRest.resolve(exampleName + "ControllerTest.java"), controllerTest(featureBasePackage, rootBasePackage, exampleName, projectClassName, exampleRoute));
     }
 
     /**
@@ -260,7 +282,30 @@ public class HexScaffoldService {
      * @param route ruta REST principal del ejemplo
      * @return contenido textual del README
      */
-    private static String readme(GeneratorRequest request, String basePackage, String route) {
+    private static String readme(GeneratorRequest request, String basePackage, boolean featureMode) {
+        StringBuilder endpoints = new StringBuilder();
+        for (String exampleName : request.exampleNames()) {
+            String route = GenRunner.toKebab(exampleName);
+            endpoints.append("""
+                    ### %s
+
+                    ```bash
+                    curl -X POST "http://localhost:8080/api/v1/%s" \\
+                      -H "Content-Type: application/json" \\
+                      -d '{"value":"Hola"}'
+
+                    curl "http://localhost:8080/api/v1/%s?value=ho"
+
+                    curl "http://localhost:8080/api/v1/%s/{id}"
+
+                    curl -X PUT "http://localhost:8080/api/v1/%s/{id}" \\
+                      -H "Content-Type: application/json" \\
+                      -d '{"value":"Actualizado"}'
+                    ```
+
+                    """.formatted(exampleName, route, route, route, route));
+        }
+
         return """
                 # %s
 
@@ -268,11 +313,11 @@ public class HexScaffoldService {
 
                 ## Que incluye
 
-                - Entidad de dominio con `id`, `createdAt` y `updatedAt`.
+                - Entidades de dominio con `id`, `createdAt` y `updatedAt`.
                 - CRUD basico con POST, PUT, GET por id y GET por filtros.
                 - Casos de uso y puertos separados por capa.
-                - Adaptador REST con DTOs.
-                - Repositorio en memoria para pruebas rapidas.
+                - Adaptadores REST con DTOs.
+                - Repositorios en memoria para pruebas rapidas.
                 - `package-info.java` en los paquetes principales.
 
                 ## Estructura
@@ -281,6 +326,8 @@ public class HexScaffoldService {
                 - `application`: casos de uso y puertos.
                 - `infrastructure`: adaptadores de entrada y salida.
                 - `bootstrap`: punto de arranque de Spring Boot.
+
+                Modo de estructura: `%s`
 
                 Package base generado: `%s`
 
@@ -292,26 +339,20 @@ public class HexScaffoldService {
 
                 ## Endpoints generados
 
-                ```bash
-                curl -X POST "http://localhost:8080/api/v1/%s" \\
-                  -H "Content-Type: application/json" \\
-                  -d '{"value":"Hola"}'
-
-                curl "http://localhost:8080/api/v1/%s?value=ho"
-
-                curl "http://localhost:8080/api/v1/%s/{id}"
-
-                curl -X PUT "http://localhost:8080/api/v1/%s/{id}" \\
-                  -H "Content-Type: application/json" \\
-                  -d '{"value":"Actualizado"}'
-                ```
-
+                %s
                 ## Notas
 
                 - `artifactId`: `%s`
                 - `groupId`: `%s`
-                - entidad de ejemplo: `%s`
-                """.formatted(request.projectName(), basePackage, route, route, route, route, request.artifactId(), request.groupId(), request.exampleName());
+                - entidades de ejemplo: `%s`
+                """.formatted(
+                request.projectName(),
+                basePackage,
+                featureMode ? "feature" : "layered",
+                endpoints.toString(),
+                request.artifactId(),
+                request.groupId(),
+                String.join(", ", request.exampleNames()));
     }
 
     /**
@@ -1120,7 +1161,7 @@ public class HexScaffoldService {
      * @param route segmento principal de la URL
      * @return contenido textual del test
      */
-    private static String controllerTest(String basePackage, String exampleName, String projectClassName, String route) {
+    private static String controllerTest(String basePackage, String rootBasePackage, String exampleName, String projectClassName, String route) {
         return """
                 package %s.infrastructure.adapters.in.rest;
 
@@ -1201,6 +1242,6 @@ public class HexScaffoldService {
                                 .andExpect(status().isNotFound());
                     }
                 }
-                """.formatted(basePackage, basePackage, projectClassName, projectClassName, exampleName, route, route, route, route, route, route);
+                """.formatted(basePackage, rootBasePackage, projectClassName, projectClassName, exampleName, route, route, route, route, route, route);
     }
 }

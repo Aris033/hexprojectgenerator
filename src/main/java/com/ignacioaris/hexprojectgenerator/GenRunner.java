@@ -5,7 +5,12 @@ import org.springframework.stereotype.Component;
 
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -67,19 +72,18 @@ public class GenRunner implements CommandLineRunner {
         String project = required(cli, "project", "p", "El parametro --project es obligatorio.");
         String groupId = cli.getOrDefault("groupId", cli.getOrDefault("g", "com.example")).trim();
         String artifactId = cli.getOrDefault("artifactId", cli.getOrDefault("a", ""));
-        String example = cli.getOrDefault("example", cli.getOrDefault("e", "Example")).trim();
         String output = cli.getOrDefault("output", cli.getOrDefault("o", "")).trim();
+        List<String> exampleNames = parseExampleNames(cli);
 
         project = normalizeProjectName(project);
         groupId = normalizeGroupId(groupId);
         artifactId = artifactId.isBlank() ? toKebab(project) : toKebab(artifactId);
         validateArtifactId(artifactId);
-        example = upperCamel(example);
         Path outputDirectory = output.isBlank()
                 ? Paths.get("target", "generated-sources", "hex")
                 : Paths.get(output);
 
-        return new GeneratorRequest(project, groupId, artifactId, example, outputDirectory);
+        return new GeneratorRequest(project, groupId, artifactId, exampleNames, outputDirectory);
     }
 
     /**
@@ -97,6 +101,27 @@ public class GenRunner implements CommandLineRunner {
             throw new IllegalArgumentException(message);
         }
         return value;
+    }
+
+    /**
+     * Convierte la entrada de examples en una lista normalizada de nombres de entidad.
+     *
+     * @param cli mapa de argumentos parseados
+     * @return lista de entidades a generar
+     */
+    private static List<String> parseExampleNames(Map<String, String> cli) {
+        String rawExamples = cli.getOrDefault("example", cli.getOrDefault("e", "Example")).trim();
+        List<String> examples = new ArrayList<>();
+        for (String item : rawExamples.split(",")) {
+            String normalized = upperCamel(item.trim());
+            if (!normalized.isBlank()) {
+                examples.add(normalized);
+            }
+        }
+        if (examples.isEmpty()) {
+            examples.add("Example");
+        }
+        return examples;
     }
 
     /**
@@ -198,9 +223,46 @@ public class GenRunner implements CommandLineRunner {
         putIfPresent(out, "project", LocalGeneratorPreset.PROJECT);
         putIfPresent(out, "groupId", LocalGeneratorPreset.GROUP_ID);
         putIfPresent(out, "artifactId", LocalGeneratorPreset.ARTIFACT_ID);
-        putIfPresent(out, "example", LocalGeneratorPreset.EXAMPLE);
+        putIfPresent(out, "example", presetExamples());
         putIfPresent(out, "output", LocalGeneratorPreset.OUTPUT_DIR);
         return out;
+    }
+
+    /**
+     * Agrupa todos los campos EXAMPLE_n definidos en el preset local.
+     *
+     * @return lista separada por comas con los ejemplos activos
+     */
+    private static String presetExamples() {
+        List<Field> exampleFields = new ArrayList<>();
+        for (Field field : LocalGeneratorPreset.class.getDeclaredFields()) {
+            if (!Modifier.isStatic(field.getModifiers())) {
+                continue;
+            }
+            if (!field.getName().matches("EXAMPLE_\\d+")) {
+                continue;
+            }
+            exampleFields.add(field);
+        }
+
+        exampleFields.sort(Comparator.comparingInt(field ->
+                Integer.parseInt(field.getName().substring("EXAMPLE_".length()))));
+
+        List<String> examples = new ArrayList<>();
+        for (Field field : exampleFields) {
+            try {
+                Object value = field.get(null);
+                if (value instanceof String text && !text.isBlank()) {
+                    examples.add(text.trim());
+                }
+            } catch (IllegalAccessException exception) {
+                throw new IllegalStateException("No se pudo leer " + field.getName(), exception);
+            }
+        }
+        if (examples.isEmpty()) {
+            examples.add("Example");
+        }
+        return String.join(",", examples);
     }
 
     /**

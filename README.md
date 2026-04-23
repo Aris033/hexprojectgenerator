@@ -26,25 +26,27 @@ public static final boolean ENABLED = true;
 public static final String PROJECT = "DemoHex";
 public static final String GROUP_ID = "com.ignacio.demo";
 public static final String ARTIFACT_ID = "";
-public static final String EXAMPLE = "Greeting";
+public static final String EXAMPLE_1 = "User";
+public static final String EXAMPLE_2 = "Order";
 public static final String OUTPUT_DIR = "target/generated-sources/hex";
 ```
 
 Si `ARTIFACT_ID` está vacío, se deriva desde `PROJECT`.
+Puedes añadir más ejemplos creando nuevas constantes como `EXAMPLE_3`, `EXAMPLE_4`, etc.
 
 ---
 
 ## Uso por Maven con argumentos
 
 ```powershell
-.\mvnw.cmd spring-boot:run "-Dspring-boot.run.arguments=--project=CreatorService --groupId=com.influtrack --example=Greeting --output=C:\Users\Ignacio\IdeaProjects"
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.arguments=--project=CreatorService --groupId=com.influtrack --example=User,Order --output=C:\Users\Ignacio\IdeaProjects"
 ```
 
 También puedes empaquetar y ejecutar el JAR:
 
 ```powershell
 .\mvnw.cmd -q -DskipTests clean package
-java -jar .\target\hexprojectgenerator-0.0.1-SNAPSHOT.jar --project=CreatorService --groupId=com.influtrack --example=Greeting --output=C:\Users\Ignacio\IdeaProjects
+java -jar .\target\hexprojectgenerator-0.0.1-SNAPSHOT.jar --project=CreatorService --groupId=com.influtrack --example=User,Order --output=C:\Users\Ignacio\IdeaProjects
 ```
 
 ---
@@ -54,16 +56,16 @@ java -jar .\target\hexprojectgenerator-0.0.1-SNAPSHOT.jar --project=CreatorServi
 - `--project`: obligatorio.
 - `--groupId`: opcional, por defecto `com.example`.
 - `--artifactId`: opcional; si no se indica, se deriva en kebab-case.
-- `--example`: opcional, por defecto `Example`.
+- `--example`: opcional; acepta uno o varios nombres separados por comas, por ejemplo `User,Order`.
 - `--output`: opcional; carpeta base de salida. Si no se indica, usa `target/generated-sources/hex`.
 
 ---
 
 ## Qué genera
 
-- `domain` con entidad de ejemplo.
-- `application` con comando, puerto de entrada, puerto de salida y servicio.
-- `infrastructure` con controlador REST, DTOs y repositorio en memoria.
+- `domain` con una entidad por cada example.
+- `application` con comandos, puertos de entrada, puertos de salida y servicios por cada example.
+- `infrastructure` con controladores REST, DTOs y repositorios en memoria por cada example.
 - `bootstrap` con la clase principal de Spring Boot.
 - Tests de contexto, aplicación y controlador.
 - `.editorconfig`, `Dockerfile`, `README.md`, `pom.xml` y `application.yml`.
@@ -88,4 +90,3 @@ Content-Type: application/json
 - Genera DTOs para no exponer dominio directamente.
 - Valida mejor `groupId`, `artifactId` y entradas básicas.
 - Permite sacar el proyecto directamente fuera de `target`.
-

@@ -11,7 +11,8 @@ public final class LocalGeneratorPreset {
     public static final String PROJECT = "DemoHexProject";
     public static final String GROUP_ID = "com.ignacio.demo";
     public static final String ARTIFACT_ID = "";
-    public static final String EXAMPLE = "People";
+    public static final String EXAMPLE_1 = "User";
+    public static final String EXAMPLE_2 = "Order";
     public static final String OUTPUT_DIR = "target/generated-sources/hex";
 
     private LocalGeneratorPreset() {
