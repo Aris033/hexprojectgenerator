@@ -18,10 +18,21 @@ public class GenRunner implements CommandLineRunner {
 
     private final HexScaffoldService generator;
 
+    /**
+     * Crea el runner con el servicio encargado de generar el scaffold.
+     *
+     * @param generator servicio principal de generacion
+     */
     public GenRunner(HexScaffoldService generator) {
         this.generator = generator;
     }
 
+    /**
+     * Procesa los argumentos de entrada y lanza la generacion del proyecto.
+     *
+     * @param args argumentos de linea de comandos
+     * @throws Exception si falla la generacion
+     */
     @Override
     public void run(String... args) throws Exception {
         Map<String, String> cli = parseArgs(args);
@@ -46,6 +57,12 @@ public class GenRunner implements CommandLineRunner {
         System.out.println();
     }
 
+    /**
+     * Normaliza y valida los argumentos de entrada antes de construir la peticion.
+     *
+     * @param cli mapa de argumentos parseados
+     * @return peticion lista para el generador
+     */
     private static GeneratorRequest normalize(Map<String, String> cli) {
         String project = required(cli, "project", "p", "El parametro --project es obligatorio.");
         String groupId = cli.getOrDefault("groupId", cli.getOrDefault("g", "com.example")).trim();
@@ -65,6 +82,15 @@ public class GenRunner implements CommandLineRunner {
         return new GeneratorRequest(project, groupId, artifactId, example, outputDirectory);
     }
 
+    /**
+     * Obtiene un parametro obligatorio aceptando tambien su alias corto.
+     *
+     * @param cli mapa de argumentos parseados
+     * @param key nombre largo del parametro
+     * @param alias alias corto del parametro
+     * @param message mensaje de error si falta
+     * @return valor del parametro requerido
+     */
     private static String required(Map<String, String> cli, String key, String alias, String message) {
         String value = cli.getOrDefault(key, cli.getOrDefault(alias, "")).trim();
         if (value.isBlank()) {
@@ -73,6 +99,12 @@ public class GenRunner implements CommandLineRunner {
         return value;
     }
 
+    /**
+     * Limpia el nombre del proyecto y verifica que no este vacio.
+     *
+     * @param value nombre recibido
+     * @return nombre listo para usarse
+     */
     private static String normalizeProjectName(String value) {
         String trimmed = value.trim();
         if (trimmed.isBlank()) {
@@ -81,6 +113,12 @@ public class GenRunner implements CommandLineRunner {
         return trimmed;
     }
 
+    /**
+     * Valida y normaliza el groupId a formato Maven.
+     *
+     * @param value groupId recibido
+     * @return groupId normalizado
+     */
     private static String normalizeGroupId(String value) {
         String normalized = value.trim().toLowerCase(Locale.ROOT);
         if (!GROUP_ID_PATTERN.matcher(normalized).matches()) {
@@ -89,17 +127,31 @@ public class GenRunner implements CommandLineRunner {
         return normalized;
     }
 
+    /**
+     * Comprueba que el artifactId use kebab-case.
+     *
+     * @param value artifactId a validar
+     */
     private static void validateArtifactId(String value) {
         if (!ARTIFACT_ID_PATTERN.matcher(value).matches()) {
             throw new IllegalArgumentException("El artifactId debe estar en kebab-case, por ejemplo 'creator-service'.");
         }
     }
 
+    /**
+     * Indica si la ruta generada queda dentro de la carpeta target.
+     *
+     * @param outDir ruta final del scaffold
+     * @return true si la salida esta bajo target
+     */
     private static boolean isInsideTarget(Path outDir) {
         Path normalized = outDir.normalize();
         return normalized.toString().contains("target");
     }
 
+    /**
+     * Muestra un resumen de uso cuando faltan argumentos.
+     */
     private static void printUsage() {
         System.out.println("""
                 Uso:
@@ -113,6 +165,12 @@ public class GenRunner implements CommandLineRunner {
                 """);
     }
 
+    /**
+     * Convierte los argumentos estilo --clave=valor en un mapa simple.
+     *
+     * @param args argumentos recibidos por la JVM
+     * @return mapa de argumentos parseados
+     */
     private static Map<String, String> parseArgs(String[] args) {
         Map<String, String> out = new LinkedHashMap<>();
         for (String a : args) {
@@ -130,6 +188,11 @@ public class GenRunner implements CommandLineRunner {
         return out;
     }
 
+    /**
+     * Construye los argumentos a partir del preset local.
+     *
+     * @return mapa de argumentos simulados desde configuracion local
+     */
     private static Map<String, String> presetArgs() {
         Map<String, String> out = new LinkedHashMap<>();
         putIfPresent(out, "project", LocalGeneratorPreset.PROJECT);
@@ -140,12 +203,25 @@ public class GenRunner implements CommandLineRunner {
         return out;
     }
 
+    /**
+     * Inserta un valor en el mapa solo si tiene contenido util.
+     *
+     * @param out mapa destino
+     * @param key clave a insertar
+     * @param value valor potencial
+     */
     private static void putIfPresent(Map<String, String> out, String key, String value) {
         if (value != null && !value.isBlank()) {
             out.put(key, value.trim());
         }
     }
 
+    /**
+     * Convierte un texto arbitrario a kebab-case.
+     *
+     * @param s texto original
+     * @return texto en kebab-case
+     */
     static String toKebab(String s) {
         String spaced = s
                 .replaceAll("([a-z0-9])([A-Z])", "$1-$2")
@@ -156,6 +232,12 @@ public class GenRunner implements CommandLineRunner {
         return normalized.replaceAll("^-|-$", "");
     }
 
+    /**
+     * Convierte un texto arbitrario a UpperCamelCase.
+     *
+     * @param s texto original
+     * @return texto normalizado como identificador Java
+     */
     static String upperCamel(String s) {
         String trimmed = s.trim();
         if (trimmed.isBlank()) {

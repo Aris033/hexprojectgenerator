@@ -13,6 +13,13 @@ import java.util.Locale;
 @Service
 public class HexScaffoldService {
 
+    /**
+     * Genera un proyecto completo a partir de la configuracion recibida.
+     *
+     * @param request configuracion del proyecto a crear
+     * @return ruta raiz del proyecto generado
+     * @throws IOException si falla alguna escritura en disco
+     */
     public Path generate(GeneratorRequest request) throws IOException {
         String basePackage = request.groupId() + "." + toPackage(request.artifactId());
         String projectClassName = toUpperCamelPreservingExisting(request.projectName());
@@ -91,17 +98,38 @@ public class HexScaffoldService {
         return root;
     }
 
+    /**
+     * Resuelve y crea una carpeta a partir de un package Java.
+     *
+     * @param base carpeta base de trabajo
+     * @param pkg package Java a materializar
+     * @return ruta final del package
+     * @throws IOException si falla la creacion de directorios
+     */
     private static Path pkg(Path base, String pkg) throws IOException {
         Path path = base.resolve(pkg.replace('.', '/'));
         Files.createDirectories(path);
         return path;
     }
 
+    /**
+     * Escribe un archivo de texto reemplazando su contenido si ya existe.
+     *
+     * @param path archivo destino
+     * @param content texto a persistir
+     * @throws IOException si falla la escritura
+     */
     private static void write(Path path, String content) throws IOException {
         Files.createDirectories(path.getParent());
         Files.writeString(path, content, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
     }
 
+    /**
+     * Elimina de forma recursiva la carpeta destino para evitar restos de generaciones anteriores.
+     *
+     * @param root carpeta a limpiar
+     * @throws IOException si falla el borrado
+     */
     private static void deleteIfExists(Path root) throws IOException {
         if (!Files.exists(root)) {
             return;
@@ -123,6 +151,12 @@ public class HexScaffoldService {
         }
     }
 
+    /**
+     * Convierte un nombre de proyecto a UpperCamelCase preservando casos ya validos.
+     *
+     * @param value texto original
+     * @return nombre listo para clases Java
+     */
     private static String toUpperCamelPreservingExisting(String value) {
         String trimmed = value.trim();
         if (trimmed.matches("[A-Z][A-Za-z0-9]*")) {
@@ -131,6 +165,12 @@ public class HexScaffoldService {
         return GenRunner.upperCamel(trimmed);
     }
 
+    /**
+     * Convierte un artifactId en una estructura de package segura para Java.
+     *
+     * @param value artifactId original
+     * @return package derivado
+     */
     private static String toPackage(String value) {
         String normalized = value.toLowerCase(Locale.ROOT)
                 .replaceAll("[^a-z0-9]+", ".")
@@ -148,6 +188,11 @@ public class HexScaffoldService {
         return String.join(".", parts);
     }
 
+    /**
+     * Genera el contenido del `.gitignore` base del scaffold.
+     *
+     * @return contenido textual del archivo
+     */
     private static String gitignore() {
         return """
                 target/
@@ -164,6 +209,11 @@ public class HexScaffoldService {
                 """;
     }
 
+    /**
+     * Genera la configuracion basica de `.editorconfig`.
+     *
+     * @return contenido textual del archivo
+     */
     private static String editorConfig() {
         return """
                 root = true
@@ -181,6 +231,12 @@ public class HexScaffoldService {
                 """;
     }
 
+    /**
+     * Genera un Dockerfile minimo para compilar y ejecutar el proyecto creado.
+     *
+     * @param artifactId artifactId del proyecto generado
+     * @return contenido textual del Dockerfile
+     */
     private static String dockerfile(String artifactId) {
         return """
                 FROM maven:3.9.11-eclipse-temurin-21 AS build
@@ -196,6 +252,14 @@ public class HexScaffoldService {
                 """.formatted(artifactId);
     }
 
+    /**
+     * Crea el README del proyecto generado con instrucciones de uso y endpoints.
+     *
+     * @param request datos base de generacion
+     * @param basePackage package raiz del proyecto generado
+     * @param route ruta REST principal del ejemplo
+     * @return contenido textual del README
+     */
     private static String readme(GeneratorRequest request, String basePackage, String route) {
         return """
                 # %s
@@ -250,6 +314,14 @@ public class HexScaffoldService {
                 """.formatted(request.projectName(), basePackage, route, route, route, route, request.artifactId(), request.groupId(), request.exampleName());
     }
 
+    /**
+     * Genera el `pom.xml` del scaffold Spring Boot.
+     *
+     * @param groupId groupId del proyecto
+     * @param artifactId artifactId del proyecto
+     * @param projectName nombre visible del proyecto
+     * @return contenido textual del POM
+     */
     private static String pomXml(String groupId, String artifactId, String projectName) {
         return """
                 <?xml version="1.0" encoding="UTF-8"?>
@@ -303,6 +375,12 @@ public class HexScaffoldService {
                 """.formatted(groupId, artifactId, projectName);
     }
 
+    /**
+     * Genera la configuracion `application.yml` del proyecto resultante.
+     *
+     * @param artifactId nombre tecnico de la aplicacion
+     * @return contenido textual del YAML
+     */
     private static String appYaml(String artifactId) {
         return """
                 server:
@@ -316,6 +394,13 @@ public class HexScaffoldService {
                 """.formatted(artifactId);
     }
 
+    /**
+     * Genera el archivo `package-info.java` para documentar un package.
+     *
+     * @param packageName nombre del package
+     * @param description descripcion corta del package
+     * @return contenido textual del archivo
+     */
     private static String packageInfo(String packageName, String description) {
         return """
                 /**
@@ -325,6 +410,13 @@ public class HexScaffoldService {
                 """.formatted(description, packageName);
     }
 
+    /**
+     * Genera la entidad de dominio principal del ejemplo.
+     *
+     * @param basePackage package raiz
+     * @param exampleName nombre de la entidad
+     * @return contenido textual de la clase
+     */
     private static String domainEntity(String basePackage, String exampleName) {
         return """
                 package %s.domain;
@@ -354,6 +446,13 @@ public class HexScaffoldService {
                 """.formatted(basePackage, exampleName, exampleName, exampleName, exampleName, exampleName);
     }
 
+    /**
+     * Genera el comando de creacion del caso de uso.
+     *
+     * @param basePackage package raiz
+     * @param exampleName nombre de la entidad
+     * @return contenido textual del comando
+     */
     private static String createCommand(String basePackage, String exampleName) {
         return """
                 package %s.application.port.in;
@@ -363,6 +462,13 @@ public class HexScaffoldService {
                 """.formatted(basePackage, exampleName);
     }
 
+    /**
+     * Genera el comando de actualizacion del caso de uso.
+     *
+     * @param basePackage package raiz
+     * @param exampleName nombre de la entidad
+     * @return contenido textual del comando
+     */
     private static String updateCommand(String basePackage, String exampleName) {
         return """
                 package %s.application.port.in;
@@ -374,6 +480,13 @@ public class HexScaffoldService {
                 """.formatted(basePackage, exampleName);
     }
 
+    /**
+     * Genera la query usada para buscar entidades por filtros simples.
+     *
+     * @param basePackage package raiz
+     * @param exampleName nombre de la entidad
+     * @return contenido textual de la query
+     */
     private static String searchQuery(String basePackage, String exampleName) {
         return """
                 package %s.application.port.in;
@@ -383,6 +496,13 @@ public class HexScaffoldService {
                 """.formatted(basePackage, exampleName);
     }
 
+    /**
+     * Genera el puerto de entrada para la operacion de creacion.
+     *
+     * @param basePackage package raiz
+     * @param exampleName nombre de la entidad
+     * @return contenido textual del puerto
+     */
     private static String createUseCase(String basePackage, String exampleName) {
         return """
                 package %s.application.port.in;
@@ -396,6 +516,13 @@ public class HexScaffoldService {
                 """.formatted(basePackage, basePackage, exampleName, exampleName, exampleName, exampleName);
     }
 
+    /**
+     * Genera el puerto de entrada para la operacion de actualizacion.
+     *
+     * @param basePackage package raiz
+     * @param exampleName nombre de la entidad
+     * @return contenido textual del puerto
+     */
     private static String updateUseCase(String basePackage, String exampleName) {
         return """
                 package %s.application.port.in;
@@ -409,6 +536,13 @@ public class HexScaffoldService {
                 """.formatted(basePackage, basePackage, exampleName, exampleName, exampleName, exampleName);
     }
 
+    /**
+     * Genera el puerto de entrada para consultar una entidad por identificador.
+     *
+     * @param basePackage package raiz
+     * @param exampleName nombre de la entidad
+     * @return contenido textual del puerto
+     */
     private static String getByIdUseCase(String basePackage, String exampleName) {
         return """
                 package %s.application.port.in;
@@ -424,6 +558,13 @@ public class HexScaffoldService {
                 """.formatted(basePackage, basePackage, exampleName, exampleName, exampleName);
     }
 
+    /**
+     * Genera el puerto de entrada para busquedas filtradas.
+     *
+     * @param basePackage package raiz
+     * @param exampleName nombre de la entidad
+     * @return contenido textual del puerto
+     */
     private static String searchUseCase(String basePackage, String exampleName) {
         return """
                 package %s.application.port.in;
@@ -438,6 +579,13 @@ public class HexScaffoldService {
                 """.formatted(basePackage, basePackage, exampleName, exampleName, exampleName, exampleName);
     }
 
+    /**
+     * Genera el contrato del repositorio que usara la aplicacion.
+     *
+     * @param basePackage package raiz
+     * @param exampleName nombre de la entidad
+     * @return contenido textual del puerto de salida
+     */
     private static String repositoryPort(String basePackage, String exampleName) {
         return """
                 package %s.application.port.out;
@@ -466,6 +614,13 @@ public class HexScaffoldService {
                 exampleName, exampleName);
     }
 
+    /**
+     * Genera el servicio de aplicacion encargado de crear entidades.
+     *
+     * @param basePackage package raiz
+     * @param exampleName nombre de la entidad
+     * @return contenido textual del servicio
+     */
     private static String createService(String basePackage, String exampleName) {
         return """
                 package %s.application.service;
@@ -504,6 +659,13 @@ public class HexScaffoldService {
                 exampleName, exampleName);
     }
 
+    /**
+     * Genera el servicio de aplicacion encargado de actualizar entidades.
+     *
+     * @param basePackage package raiz
+     * @param exampleName nombre de la entidad
+     * @return contenido textual del servicio
+     */
     private static String updateService(String basePackage, String exampleName) {
         return """
                 package %s.application.service;
@@ -546,6 +708,13 @@ public class HexScaffoldService {
                 exampleName);
     }
 
+    /**
+     * Genera el servicio de aplicacion para consultas por identificador.
+     *
+     * @param basePackage package raiz
+     * @param exampleName nombre de la entidad
+     * @return contenido textual del servicio
+     */
     private static String getByIdService(String basePackage, String exampleName) {
         return """
                 package %s.application.service;
@@ -582,6 +751,13 @@ public class HexScaffoldService {
                 exampleName);
     }
 
+    /**
+     * Genera el servicio de aplicacion para busquedas filtradas.
+     *
+     * @param basePackage package raiz
+     * @param exampleName nombre de la entidad
+     * @return contenido textual del servicio
+     */
     private static String searchService(String basePackage, String exampleName) {
         return """
                 package %s.application.service;
@@ -619,6 +795,13 @@ public class HexScaffoldService {
                 exampleName, exampleName);
     }
 
+    /**
+     * Genera una implementacion en memoria del repositorio del ejemplo.
+     *
+     * @param basePackage package raiz
+     * @param exampleName nombre de la entidad
+     * @return contenido textual del repositorio
+     */
     private static String memoryRepository(String basePackage, String exampleName) {
         return """
                 package %s.infrastructure.adapters.out.memory;
@@ -674,6 +857,13 @@ public class HexScaffoldService {
                 exampleName);
     }
 
+    /**
+     * Genera el DTO de entrada para la operacion POST.
+     *
+     * @param basePackage package raiz
+     * @param exampleName nombre de la entidad
+     * @return contenido textual del request
+     */
     private static String createRequest(String basePackage, String exampleName) {
         return """
                 package %s.infrastructure.adapters.in.rest.dto;
@@ -685,6 +875,13 @@ public class HexScaffoldService {
                 """.formatted(basePackage, exampleName);
     }
 
+    /**
+     * Genera el DTO de entrada para la operacion PUT.
+     *
+     * @param basePackage package raiz
+     * @param exampleName nombre de la entidad
+     * @return contenido textual del request
+     */
     private static String updateRequest(String basePackage, String exampleName) {
         return """
                 package %s.infrastructure.adapters.in.rest.dto;
@@ -696,6 +893,13 @@ public class HexScaffoldService {
                 """.formatted(basePackage, exampleName);
     }
 
+    /**
+     * Genera el DTO de salida que expone la API REST.
+     *
+     * @param basePackage package raiz
+     * @param exampleName nombre de la entidad
+     * @return contenido textual del response
+     */
     private static String responseDto(String basePackage, String exampleName) {
         return """
                 package %s.infrastructure.adapters.in.rest.dto;
@@ -713,6 +917,14 @@ public class HexScaffoldService {
                 """.formatted(basePackage, basePackage, exampleName, exampleName, exampleName, exampleName, exampleName);
     }
 
+    /**
+     * Genera el controlador REST con las operaciones CRUD basicas.
+     *
+     * @param basePackage package raiz
+     * @param exampleName nombre de la entidad
+     * @param route segmento principal de la URL
+     * @return contenido textual del controlador
+     */
     private static String restController(String basePackage, String exampleName, String route) {
         return "package " + basePackage + ".infrastructure.adapters.in.rest;\n\n"
                 + "import jakarta.validation.Valid;\n"
@@ -790,6 +1002,13 @@ public class HexScaffoldService {
                 + "}\n";
     }
 
+    /**
+     * Genera la clase principal de Spring Boot del proyecto scaffold.
+     *
+     * @param basePackage package raiz
+     * @param projectClassName nombre de la clase Application
+     * @return contenido textual de la clase principal
+     */
     private static String appMain(String basePackage, String projectClassName) {
         return """
                 package %s.bootstrap;
@@ -807,6 +1026,13 @@ public class HexScaffoldService {
                 """.formatted(basePackage, basePackage, projectClassName, projectClassName);
     }
 
+    /**
+     * Genera el test basico de arranque del contexto Spring.
+     *
+     * @param basePackage package raiz
+     * @param projectClassName nombre de la clase Application
+     * @return contenido textual del test
+     */
     private static String applicationContextTest(String basePackage, String projectClassName) {
         return """
                 package %s.bootstrap;
@@ -824,6 +1050,13 @@ public class HexScaffoldService {
                 """.formatted(basePackage, projectClassName, projectClassName);
     }
 
+    /**
+     * Genera un test de aplicacion para verificar create, update y search.
+     *
+     * @param basePackage package raiz
+     * @param exampleName nombre de la entidad
+     * @return contenido textual del test
+     */
     private static String applicationServiceTest(String basePackage, String exampleName) {
         return """
                 package %s.application.service;
@@ -878,6 +1111,15 @@ public class HexScaffoldService {
                 exampleName, exampleName);
     }
 
+    /**
+     * Genera un test HTTP que recorre el flujo CRUD del controlador.
+     *
+     * @param basePackage package raiz
+     * @param exampleName nombre de la entidad
+     * @param projectClassName nombre de la clase Application
+     * @param route segmento principal de la URL
+     * @return contenido textual del test
+     */
     private static String controllerTest(String basePackage, String exampleName, String projectClassName, String route) {
         return """
                 package %s.infrastructure.adapters.in.rest;
