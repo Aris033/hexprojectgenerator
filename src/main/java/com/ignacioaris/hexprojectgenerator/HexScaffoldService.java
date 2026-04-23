@@ -4,134 +4,253 @@ import org.springframework.stereotype.Service;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.*;
-import java.time.Instant;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.Comparator;
 import java.util.Locale;
 
 @Service
 public class HexScaffoldService {
 
-    public Path generate(String projectName, String groupId, String artifactId, String exampleName) throws IOException {
-        String basePackage = groupId + "." + toPackage(artifactId);
-        String projectCamel = toUpperCamel(projectName);
+    public Path generate(GeneratorRequest request) throws IOException {
+        String basePackage = request.groupId() + "." + toPackage(request.artifactId());
+        String projectClassName = toUpperCamelPreservingExisting(request.projectName());
+        String exampleName = request.exampleName();
+        String exampleRoute = GenRunner.toKebab(exampleName);
 
-        // Carpeta de salida dentro de target/generated-sources
-        Path root = Paths.get("target", "generated-sources", "hex", artifactId);
+        Path root = request.outputDirectory().resolve(request.artifactId());
+        deleteIfExists(root);
         Path mainJava = root.resolve("src/main/java");
         Path mainRes = root.resolve("src/main/resources");
         Path testJava = root.resolve("src/test/java");
+
         Files.createDirectories(mainJava);
         Files.createDirectories(mainRes);
         Files.createDirectories(testJava);
 
-        // Paquetes
-        Path pkgDomain      = pkg(mainJava, basePackage + ".domain");
-        Path pkgPortIn      = pkg(mainJava, basePackage + ".application.port.in");
-        Path pkgPortOut     = pkg(mainJava, basePackage + ".application.port.out");
-        Path pkgAppService  = pkg(mainJava, basePackage + ".application.service");
-        Path pkgInRest      = pkg(mainJava, basePackage + ".infrastructure.adapters.in.rest");
-        Path pkgOutMemory   = pkg(mainJava, basePackage + ".infrastructure.adapters.out.memory");
-        Path pkgBootstrap   = pkg(mainJava, basePackage + ".bootstrap");
-        Path testPkg        = pkg(testJava, basePackage);
+        Path pkgDomain = pkg(mainJava, basePackage + ".domain");
+        Path pkgPortIn = pkg(mainJava, basePackage + ".application.port.in");
+        Path pkgPortOut = pkg(mainJava, basePackage + ".application.port.out");
+        Path pkgAppService = pkg(mainJava, basePackage + ".application.service");
+        Path pkgRest = pkg(mainJava, basePackage + ".infrastructure.adapters.in.rest");
+        Path pkgRestDto = pkg(mainJava, basePackage + ".infrastructure.adapters.in.rest.dto");
+        Path pkgOutMemory = pkg(mainJava, basePackage + ".infrastructure.adapters.out.memory");
+        Path pkgBootstrap = pkg(mainJava, basePackage + ".bootstrap");
 
-        // Archivos raíz
+        Path testBootstrap = pkg(testJava, basePackage + ".bootstrap");
+        Path testApplication = pkg(testJava, basePackage + ".application.service");
+        Path testRest = pkg(testJava, basePackage + ".infrastructure.adapters.in.rest");
+
         write(root.resolve(".gitignore"), gitignore());
-        write(root.resolve("README.md"), readme(projectName, groupId, artifactId, basePackage, exampleName));
-        write(root.resolve("pom.xml"), pomXml(groupId, artifactId, projectCamel));
-        write(mainRes.resolve("application.yml"), appYaml());
+        write(root.resolve(".editorconfig"), editorConfig());
+        write(root.resolve("Dockerfile"), dockerfile(request.artifactId()));
+        write(root.resolve("README.md"), readme(request, basePackage, exampleRoute));
+        write(root.resolve("pom.xml"), pomXml(request.groupId(), request.artifactId(), request.projectName()));
+        write(mainRes.resolve("application.yml"), appYaml(request.artifactId()));
 
-        // Código generado (ejemplo genérico)
-        write(pkgDomain.resolve(exampleName + ".java"), domainExample(basePackage, exampleName));
-        write(pkgPortIn.resolve("Create" + exampleName + "UseCase.java"), portIn(basePackage, exampleName));
-        write(pkgPortOut.resolve(exampleName + "Repository.java"), portOut(basePackage, exampleName));
-        write(pkgAppService.resolve("Create" + exampleName + "Service.java"), appService(basePackage, exampleName));
-        write(pkgOutMemory.resolve("InMemory" + exampleName + "Repository.java"), memRepo(basePackage, exampleName));
-        write(pkgInRest.resolve(exampleName + "Controller.java"), restController(basePackage, exampleName));
-        write(pkgBootstrap.resolve(projectCamel + "Application.java"), appMain(basePackage, projectCamel));
+        write(pkgDomain.resolve("package-info.java"), packageInfo(basePackage + ".domain", "Contiene el modelo de dominio y sus reglas puras."));
+        write(pkgPortIn.resolve("package-info.java"), packageInfo(basePackage + ".application.port.in", "Define los casos de uso y sus comandos de entrada."));
+        write(pkgPortOut.resolve("package-info.java"), packageInfo(basePackage + ".application.port.out", "Define los puertos de salida que la aplicacion necesita."));
+        write(pkgAppService.resolve("package-info.java"), packageInfo(basePackage + ".application.service", "Implementa la logica de aplicacion y orquesta el dominio."));
+        write(pkgRest.resolve("package-info.java"), packageInfo(basePackage + ".infrastructure.adapters.in.rest", "Expone la API REST y traduce HTTP hacia los casos de uso."));
+        write(pkgRestDto.resolve("package-info.java"), packageInfo(basePackage + ".infrastructure.adapters.in.rest.dto", "DTOs de entrada y salida de la API REST."));
+        write(pkgOutMemory.resolve("package-info.java"), packageInfo(basePackage + ".infrastructure.adapters.out.memory", "Implementaciones en memoria de los puertos de salida."));
+        write(pkgBootstrap.resolve("package-info.java"), packageInfo(basePackage + ".bootstrap", "Punto de arranque y configuracion de Spring Boot."));
 
-        // Test mínimo
-        write(testPkg.resolve("SmokeTest.java"), smokeTest(basePackage));
+        write(pkgDomain.resolve(exampleName + ".java"), domainEntity(basePackage, exampleName));
+
+        write(pkgPortIn.resolve("Create" + exampleName + "Command.java"), createCommand(basePackage, exampleName));
+        write(pkgPortIn.resolve("Update" + exampleName + "Command.java"), updateCommand(basePackage, exampleName));
+        write(pkgPortIn.resolve("Search" + exampleName + "Query.java"), searchQuery(basePackage, exampleName));
+        write(pkgPortIn.resolve("Create" + exampleName + "UseCase.java"), createUseCase(basePackage, exampleName));
+        write(pkgPortIn.resolve("Update" + exampleName + "UseCase.java"), updateUseCase(basePackage, exampleName));
+        write(pkgPortIn.resolve("Get" + exampleName + "ByIdUseCase.java"), getByIdUseCase(basePackage, exampleName));
+        write(pkgPortIn.resolve("Search" + exampleName + "UseCase.java"), searchUseCase(basePackage, exampleName));
+
+        write(pkgPortOut.resolve(exampleName + "Repository.java"), repositoryPort(basePackage, exampleName));
+
+        write(pkgAppService.resolve("Create" + exampleName + "Service.java"), createService(basePackage, exampleName));
+        write(pkgAppService.resolve("Update" + exampleName + "Service.java"), updateService(basePackage, exampleName));
+        write(pkgAppService.resolve("Get" + exampleName + "ByIdService.java"), getByIdService(basePackage, exampleName));
+        write(pkgAppService.resolve("Search" + exampleName + "Service.java"), searchService(basePackage, exampleName));
+
+        write(pkgOutMemory.resolve("InMemory" + exampleName + "Repository.java"), memoryRepository(basePackage, exampleName));
+
+        write(pkgRestDto.resolve("Create" + exampleName + "Request.java"), createRequest(basePackage, exampleName));
+        write(pkgRestDto.resolve("Update" + exampleName + "Request.java"), updateRequest(basePackage, exampleName));
+        write(pkgRestDto.resolve(exampleName + "Response.java"), responseDto(basePackage, exampleName));
+
+        write(pkgRest.resolve(exampleName + "Controller.java"), restController(basePackage, exampleName, exampleRoute));
+        write(pkgBootstrap.resolve(projectClassName + "Application.java"), appMain(basePackage, projectClassName));
+
+        write(testBootstrap.resolve(projectClassName + "ApplicationTests.java"), applicationContextTest(basePackage, projectClassName));
+        write(testApplication.resolve("CreateAndUpdate" + exampleName + "ServiceTest.java"), applicationServiceTest(basePackage, exampleName));
+        write(testRest.resolve(exampleName + "ControllerTest.java"), controllerTest(basePackage, exampleName, projectClassName, exampleRoute));
 
         return root;
     }
 
-    // ===== Helpers =====
     private static Path pkg(Path base, String pkg) throws IOException {
-        Path p = base.resolve(pkg.replace('.', '/'));
-        Files.createDirectories(p);
-        return p;
+        Path path = base.resolve(pkg.replace('.', '/'));
+        Files.createDirectories(path);
+        return path;
     }
 
     private static void write(Path path, String content) throws IOException {
         Files.createDirectories(path.getParent());
-        Files.write(path, content.getBytes(StandardCharsets.UTF_8), StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+        Files.writeString(path, content, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
     }
 
-    private static String toUpperCamel(String s) {
-        String[] parts = s.trim().split("[^A-Za-z0-9]+");
-        StringBuilder b = new StringBuilder();
-        for (String p : parts) {
-            if (p.isEmpty()) continue;
-            b.append(Character.toUpperCase(p.charAt(0))).append(p.substring(1).toLowerCase(Locale.ROOT));
+    private static void deleteIfExists(Path root) throws IOException {
+        if (!Files.exists(root)) {
+            return;
         }
-        String r = b.length() == 0 ? "App" : b.toString();
-        if (!Character.isJavaIdentifierStart(r.charAt(0))) r = "App" + r;
-        return r;
+        try (var walk = Files.walk(root)) {
+            walk.sorted(Comparator.reverseOrder())
+                    .forEach(path -> {
+                        try {
+                            Files.deleteIfExists(path);
+                        } catch (IOException exception) {
+                            throw new RuntimeException(exception);
+                        }
+                    });
+        } catch (RuntimeException exception) {
+            if (exception.getCause() instanceof IOException ioException) {
+                throw ioException;
+            }
+            throw exception;
+        }
     }
 
-    private static String toPackage(String s) {
-        String r = s.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", ".");
-        r = r.replaceAll("\\.+", ".");
-        r = r.replaceAll("^\\.|\\.$", "");
-        if (r.isEmpty()) r = "app";
-        String[] parts = r.split("\\.");
+    private static String toUpperCamelPreservingExisting(String value) {
+        String trimmed = value.trim();
+        if (trimmed.matches("[A-Z][A-Za-z0-9]*")) {
+            return trimmed;
+        }
+        return GenRunner.upperCamel(trimmed);
+    }
+
+    private static String toPackage(String value) {
+        String normalized = value.toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9]+", ".")
+                .replaceAll("\\.+", ".")
+                .replaceAll("^\\.|\\.$", "");
+        if (normalized.isBlank()) {
+            return "app";
+        }
+        String[] parts = normalized.split("\\.");
         for (int i = 0; i < parts.length; i++) {
-            if (parts[i].isEmpty() || !Character.isLetter(parts[i].charAt(0))) {
-                parts[i] = "p" + (parts[i].isEmpty() ? "kg" : parts[i]);
+            if (!Character.isLetter(parts[i].charAt(0))) {
+                parts[i] = "pkg" + parts[i];
             }
         }
         return String.join(".", parts);
     }
 
-    // ===== Templates =====
     private static String gitignore() {
-        return String.join("\n",
-                "# Maven",
-                "target/",
-                "!.mvn/wrapper/maven-wrapper.jar",
-                "",
-                "# IDE",
-                ".idea/",
-                "*.iml",
-                ".project",
-                ".classpath",
-                ".settings/",
-                ".DS_Store",
-                "",
-                "# Logs",
-                "*.log",
-                ""
-        );
+        return """
+                target/
+                !.mvn/wrapper/maven-wrapper.jar
+
+                .idea/
+                *.iml
+                .project
+                .classpath
+                .settings/
+                .DS_Store
+
+                *.log
+                """;
     }
 
-    private static String readme(String projectName, String groupId, String artifactId, String basePackage, String example) {
+    private static String editorConfig() {
+        return """
+                root = true
+
+                [*]
+                charset = utf-8
+                end_of_line = lf
+                insert_final_newline = true
+                indent_style = space
+                indent_size = 2
+                trim_trailing_whitespace = true
+
+                [*.java]
+                indent_size = 4
+                """;
+    }
+
+    private static String dockerfile(String artifactId) {
+        return """
+                FROM maven:3.9.11-eclipse-temurin-21 AS build
+                WORKDIR /workspace
+                COPY . .
+                RUN mvn -q -DskipTests package
+
+                FROM eclipse-temurin:21-jre
+                WORKDIR /app
+                COPY --from=build /workspace/target/%s-0.0.1-SNAPSHOT.jar app.jar
+                EXPOSE 8080
+                ENTRYPOINT ["java", "-jar", "/app/app.jar"]
+                """.formatted(artifactId);
+    }
+
+    private static String readme(GeneratorRequest request, String basePackage, String route) {
         return """
                 # %s
 
-                Proyecto generado con arquitectura **hexagonal** (puertos y adaptadores).
+                Proyecto generado con arquitectura hexagonal para Spring Boot 3 y Java 21.
+
+                ## Que incluye
+
+                - Entidad de dominio con `id`, `createdAt` y `updatedAt`.
+                - CRUD basico con POST, PUT, GET por id y GET por filtros.
+                - Casos de uso y puertos separados por capa.
+                - Adaptador REST con DTOs.
+                - Repositorio en memoria para pruebas rapidas.
+                - `package-info.java` en los paquetes principales.
+
+                ## Estructura
+
+                - `domain`: modelo de dominio.
+                - `application`: casos de uso y puertos.
+                - `infrastructure`: adaptadores de entrada y salida.
+                - `bootstrap`: punto de arranque de Spring Boot.
+
+                Package base generado: `%s`
 
                 ## Ejecutar
 
                 ```bash
                 mvn spring-boot:run
-                # En otra terminal:
-                curl "http://localhost:8080/api/v1/%s/create?value=Hola"
                 ```
-                """.formatted(projectName, example.toLowerCase(Locale.ROOT));
+
+                ## Endpoints generados
+
+                ```bash
+                curl -X POST "http://localhost:8080/api/v1/%s" \\
+                  -H "Content-Type: application/json" \\
+                  -d '{"value":"Hola"}'
+
+                curl "http://localhost:8080/api/v1/%s?value=ho"
+
+                curl "http://localhost:8080/api/v1/%s/{id}"
+
+                curl -X PUT "http://localhost:8080/api/v1/%s/{id}" \\
+                  -H "Content-Type: application/json" \\
+                  -d '{"value":"Actualizado"}'
+                ```
+
+                ## Notas
+
+                - `artifactId`: `%s`
+                - `groupId`: `%s`
+                - entidad de ejemplo: `%s`
+                """.formatted(request.projectName(), basePackage, route, route, route, route, request.artifactId(), request.groupId(), request.exampleName());
     }
 
-    private static String pomXml(String groupId, String artifactId, String projectCamel) {
-        // Spring Boot 3.5.x y Java 21
+    private static String pomXml(String groupId, String artifactId, String projectName) {
         return """
                 <?xml version="1.0" encoding="UTF-8"?>
                 <project xmlns="http://maven.apache.org/POM/4.0.0"
@@ -181,119 +300,665 @@ public class HexScaffoldService {
                     </plugins>
                   </build>
                 </project>
-                """.formatted(groupId, artifactId, artifactId);
+                """.formatted(groupId, artifactId, projectName);
     }
 
-    private static String appYaml() {
-        return String.join("\n",
-                "server:",
-                "  port: 8080",
-                "spring:",
-                "  application:",
-                "    name: hex-service",
-                "logging:",
-                "  level:",
-                "    root: INFO",
-                "");
+    private static String appYaml(String artifactId) {
+        return """
+                server:
+                  port: 8080
+                spring:
+                  application:
+                    name: %s
+                logging:
+                  level:
+                    root: INFO
+                """.formatted(artifactId);
     }
 
-    private static String domainExample(String base, String ex) {
-        return "package " + base + ".domain;\n\n" +
-                "import java.time.*;\n\n" +
-                "public record " + ex + "(String value, Instant createdAt) {\n" +
-                "  public static " + ex + " of(String value) {\n" +
-                "    String v = (value == null || value.isBlank()) ? \"default\" : value;\n" +
-                "    return new " + ex + "(v, Instant.now());\n" +
-                "  }\n" +
-                "}\n";
+    private static String packageInfo(String packageName, String description) {
+        return """
+                /**
+                 * %s
+                 */
+                package %s;
+                """.formatted(description, packageName);
     }
 
-    private static String portIn(String base, String ex) {
-        return "package " + base + ".application.port.in;\n\n" +
-                "import " + base + ".domain." + ex + ";\n\n" +
-                "public interface Create" + ex + "UseCase {\n" +
-                "  " + ex + " create(String value);\n" +
-                "}\n";
+    private static String domainEntity(String basePackage, String exampleName) {
+        return """
+                package %s.domain;
+
+                import java.time.Instant;
+                import java.util.UUID;
+
+                public record %s(UUID id, String value, Instant createdAt, Instant updatedAt) {
+
+                    public static %s create(String value) {
+                        String normalizedValue = normalizeValue(value);
+                        Instant now = Instant.now();
+                        return new %s(UUID.randomUUID(), normalizedValue, now, now);
+                    }
+
+                    public %s update(String value) {
+                        return new %s(id, normalizeValue(value), createdAt, Instant.now());
+                    }
+
+                    private static String normalizeValue(String value) {
+                        if (value == null || value.isBlank()) {
+                            throw new IllegalArgumentException("value must not be blank");
+                        }
+                        return value.trim();
+                    }
+                }
+                """.formatted(basePackage, exampleName, exampleName, exampleName, exampleName, exampleName);
     }
 
-    private static String portOut(String base, String ex) {
-        return "package " + base + ".application.port.out;\n\n" +
-                "import " + base + ".domain." + ex + ";\n\n" +
-                "public interface " + ex + "Repository {\n" +
-                "  void save(" + ex + " entity);\n" +
-                "}\n";
+    private static String createCommand(String basePackage, String exampleName) {
+        return """
+                package %s.application.port.in;
+
+                public record Create%sCommand(String value) {
+                }
+                """.formatted(basePackage, exampleName);
     }
 
-    private static String appService(String base, String ex) {
-        return "package " + base + ".application.service;\n\n" +
-                "import org.springframework.stereotype.Service;\n" +
-                "import " + base + ".application.port.in.Create" + ex + "UseCase;\n" +
-                "import " + base + ".application.port.out." + ex + "Repository;\n" +
-                "import " + base + ".domain." + ex + ";\n\n" +
-                "@Service\n" +
-                "public class Create" + ex + "Service implements Create" + ex + "UseCase {\n\n" +
-                "  private final " + ex + "Repository repository;\n\n" +
-                "  public Create" + ex + "Service(" + ex + "Repository repository) {\n" +
-                "    this.repository = repository;\n" +
-                "  }\n\n" +
-                "  @Override\n" +
-                "  public " + ex + " create(String value) {\n" +
-                "    " + ex + " e = " + ex + ".of(value);\n" +
-                "    repository.save(e);\n" +
-                "    return e;\n" +
-                "  }\n" +
-                "}\n";
+    private static String updateCommand(String basePackage, String exampleName) {
+        return """
+                package %s.application.port.in;
+
+                import java.util.UUID;
+
+                public record Update%sCommand(UUID id, String value) {
+                }
+                """.formatted(basePackage, exampleName);
     }
 
-    private static String memRepo(String base, String ex) {
-        return "package " + base + ".infrastructure.adapters.out.memory;\n\n" +
-                "import org.springframework.stereotype.Repository;\n" +
-                "import java.util.concurrent.CopyOnWriteArrayList;\n" +
-                "import java.util.List;\n" +
-                "import " + base + ".application.port.out." + ex + "Repository;\n" +
-                "import " + base + ".domain." + ex + ";\n\n" +
-                "@Repository\n" +
-                "public class InMemory" + ex + "Repository implements " + ex + "Repository {\n\n" +
-                "  private final List<" + ex + "> store = new CopyOnWriteArrayList<>();\n\n" +
-                "  @Override\n" +
-                "  public void save(" + ex + " entity) { store.add(entity); }\n\n" +
-                "  public List<" + ex + "> findAll() { return List.copyOf(store); }\n" +
-                "}\n";
+    private static String searchQuery(String basePackage, String exampleName) {
+        return """
+                package %s.application.port.in;
+
+                public record Search%sQuery(String value) {
+                }
+                """.formatted(basePackage, exampleName);
     }
 
-    private static String restController(String base, String ex) {
-        String path = "/" + ex.toLowerCase(Locale.ROOT);
-        return "package " + base + ".infrastructure.adapters.in.rest;\n\n" +
-                "import org.springframework.web.bind.annotation.*;\n" +
-                "import " + base + ".application.port.in.Create" + ex + "UseCase;\n" +
-                "import " + base + ".domain." + ex + ";\n\n" +
-                "@RestController\n" +
-                "@RequestMapping(\"/api/v1" + path + "\")\n" +
-                "public class " + ex + "Controller {\n\n" +
-                "  private final Create" + ex + "UseCase useCase;\n\n" +
-                "  public " + ex + "Controller(Create" + ex + "UseCase useCase) { this.useCase = useCase; }\n\n" +
-                "  @GetMapping(\"/create\")\n" +
-                "  public " + ex + " create(@RequestParam(required = false) String value) {\n" +
-                "    return useCase.create(value);\n" +
-                "  }\n" +
-                "}\n";
+    private static String createUseCase(String basePackage, String exampleName) {
+        return """
+                package %s.application.port.in;
+
+                import %s.domain.%s;
+
+                public interface Create%sUseCase {
+
+                    %s create(Create%sCommand command);
+                }
+                """.formatted(basePackage, basePackage, exampleName, exampleName, exampleName, exampleName);
     }
 
-    private static String appMain(String base, String camel) {
-        return "package " + base + ".bootstrap;\n\n" +
-                "import org.springframework.boot.SpringApplication;\n" +
-                "import org.springframework.boot.autoconfigure.SpringBootApplication;\n\n" +
-                "@SpringBootApplication\n" +
-                "public class " + camel + "Application {\n" +
-                "  public static void main(String[] args) {\n" +
-                "    SpringApplication.run(" + camel + "Application.class, args);\n" +
-                "  }\n" +
-                "}\n";
+    private static String updateUseCase(String basePackage, String exampleName) {
+        return """
+                package %s.application.port.in;
+
+                import %s.domain.%s;
+
+                public interface Update%sUseCase {
+
+                    %s update(Update%sCommand command);
+                }
+                """.formatted(basePackage, basePackage, exampleName, exampleName, exampleName, exampleName);
     }
 
-    private static String smokeTest(String base) {
-        return "package " + base + ";\n\n" +
-                "import org.junit.jupiter.api.Test;\n" +
-                "class SmokeTest { @Test void contextLoads() {} }\n";
+    private static String getByIdUseCase(String basePackage, String exampleName) {
+        return """
+                package %s.application.port.in;
+
+                import java.util.Optional;
+                import java.util.UUID;
+                import %s.domain.%s;
+
+                public interface Get%sByIdUseCase {
+
+                    Optional<%s> getById(UUID id);
+                }
+                """.formatted(basePackage, basePackage, exampleName, exampleName, exampleName);
+    }
+
+    private static String searchUseCase(String basePackage, String exampleName) {
+        return """
+                package %s.application.port.in;
+
+                import java.util.List;
+                import %s.domain.%s;
+
+                public interface Search%sUseCase {
+
+                    List<%s> search(Search%sQuery query);
+                }
+                """.formatted(basePackage, basePackage, exampleName, exampleName, exampleName, exampleName);
+    }
+
+    private static String repositoryPort(String basePackage, String exampleName) {
+        return """
+                package %s.application.port.out;
+
+                import java.util.List;
+                import java.util.Optional;
+                import java.util.UUID;
+                import %s.application.port.in.Search%sQuery;
+                import %s.domain.%s;
+
+                public interface %sRepository {
+
+                    %s save(%s entity);
+
+                    Optional<%s> findById(UUID id);
+
+                    List<%s> search(Search%sQuery query);
+                }
+                """.formatted(
+                basePackage,
+                basePackage, exampleName,
+                basePackage, exampleName,
+                exampleName,
+                exampleName, exampleName,
+                exampleName,
+                exampleName, exampleName);
+    }
+
+    private static String createService(String basePackage, String exampleName) {
+        return """
+                package %s.application.service;
+
+                import org.springframework.stereotype.Service;
+                import %s.application.port.in.Create%sCommand;
+                import %s.application.port.in.Create%sUseCase;
+                import %s.application.port.out.%sRepository;
+                import %s.domain.%s;
+
+                @Service
+                public class Create%sService implements Create%sUseCase {
+
+                    private final %sRepository repository;
+
+                    public Create%sService(%sRepository repository) {
+                        this.repository = repository;
+                    }
+
+                    @Override
+                    public %s create(Create%sCommand command) {
+                        %s entity = %s.create(command.value());
+                        return repository.save(entity);
+                    }
+                }
+                """.formatted(
+                basePackage,
+                basePackage, exampleName,
+                basePackage, exampleName,
+                basePackage, exampleName,
+                basePackage, exampleName,
+                exampleName, exampleName,
+                exampleName,
+                exampleName, exampleName,
+                exampleName, exampleName,
+                exampleName, exampleName);
+    }
+
+    private static String updateService(String basePackage, String exampleName) {
+        return """
+                package %s.application.service;
+
+                import org.springframework.stereotype.Service;
+                import java.util.NoSuchElementException;
+                import %s.application.port.in.Update%sCommand;
+                import %s.application.port.in.Update%sUseCase;
+                import %s.application.port.out.%sRepository;
+                import %s.domain.%s;
+
+                @Service
+                public class Update%sService implements Update%sUseCase {
+
+                    private final %sRepository repository;
+
+                    public Update%sService(%sRepository repository) {
+                        this.repository = repository;
+                    }
+
+                    @Override
+                    public %s update(Update%sCommand command) {
+                        %s current = repository.findById(command.id())
+                                .orElseThrow(() -> new NoSuchElementException("%s not found"));
+
+                        return repository.save(current.update(command.value()));
+                    }
+                }
+                """.formatted(
+                basePackage,
+                basePackage, exampleName,
+                basePackage, exampleName,
+                basePackage, exampleName,
+                basePackage, exampleName,
+                exampleName, exampleName,
+                exampleName,
+                exampleName, exampleName,
+                exampleName, exampleName,
+                exampleName,
+                exampleName);
+    }
+
+    private static String getByIdService(String basePackage, String exampleName) {
+        return """
+                package %s.application.service;
+
+                import org.springframework.stereotype.Service;
+                import java.util.Optional;
+                import java.util.UUID;
+                import %s.application.port.in.Get%sByIdUseCase;
+                import %s.application.port.out.%sRepository;
+                import %s.domain.%s;
+
+                @Service
+                public class Get%sByIdService implements Get%sByIdUseCase {
+
+                    private final %sRepository repository;
+
+                    public Get%sByIdService(%sRepository repository) {
+                        this.repository = repository;
+                    }
+
+                    @Override
+                    public Optional<%s> getById(UUID id) {
+                        return repository.findById(id);
+                    }
+                }
+                """.formatted(
+                basePackage,
+                basePackage, exampleName,
+                basePackage, exampleName,
+                basePackage, exampleName,
+                exampleName, exampleName,
+                exampleName,
+                exampleName, exampleName,
+                exampleName);
+    }
+
+    private static String searchService(String basePackage, String exampleName) {
+        return """
+                package %s.application.service;
+
+                import org.springframework.stereotype.Service;
+                import java.util.List;
+                import %s.application.port.in.Search%sQuery;
+                import %s.application.port.in.Search%sUseCase;
+                import %s.application.port.out.%sRepository;
+                import %s.domain.%s;
+
+                @Service
+                public class Search%sService implements Search%sUseCase {
+
+                    private final %sRepository repository;
+
+                    public Search%sService(%sRepository repository) {
+                        this.repository = repository;
+                    }
+
+                    @Override
+                    public List<%s> search(Search%sQuery query) {
+                        return repository.search(query);
+                    }
+                }
+                """.formatted(
+                basePackage,
+                basePackage, exampleName,
+                basePackage, exampleName,
+                basePackage, exampleName,
+                basePackage, exampleName,
+                exampleName, exampleName,
+                exampleName,
+                exampleName, exampleName,
+                exampleName, exampleName);
+    }
+
+    private static String memoryRepository(String basePackage, String exampleName) {
+        return """
+                package %s.infrastructure.adapters.out.memory;
+
+                import org.springframework.stereotype.Repository;
+                import java.util.ArrayList;
+                import java.util.Comparator;
+                import java.util.List;
+                import java.util.Optional;
+                import java.util.UUID;
+                import java.util.concurrent.ConcurrentHashMap;
+                import %s.application.port.in.Search%sQuery;
+                import %s.application.port.out.%sRepository;
+                import %s.domain.%s;
+
+                @Repository
+                public class InMemory%sRepository implements %sRepository {
+
+                    private final ConcurrentHashMap<UUID, %s> store = new ConcurrentHashMap<>();
+
+                    @Override
+                    public %s save(%s entity) {
+                        store.put(entity.id(), entity);
+                        return entity;
+                    }
+
+                    @Override
+                    public Optional<%s> findById(UUID id) {
+                        return Optional.ofNullable(store.get(id));
+                    }
+
+                    @Override
+                    public List<%s> search(Search%sQuery query) {
+                        String normalizedFilter = query.value() == null ? "" : query.value().trim().toLowerCase();
+                        return store.values().stream()
+                                .filter(entity -> normalizedFilter.isEmpty()
+                                        || entity.value().toLowerCase().contains(normalizedFilter))
+                                .sorted(Comparator.comparing(%s::createdAt))
+                                .collect(ArrayList::new, ArrayList::add, ArrayList::addAll);
+                    }
+                }
+                """.formatted(
+                basePackage,
+                basePackage, exampleName,
+                basePackage, exampleName,
+                basePackage, exampleName,
+                exampleName, exampleName,
+                exampleName,
+                exampleName, exampleName,
+                exampleName,
+                exampleName, exampleName,
+                exampleName,
+                exampleName);
+    }
+
+    private static String createRequest(String basePackage, String exampleName) {
+        return """
+                package %s.infrastructure.adapters.in.rest.dto;
+
+                import jakarta.validation.constraints.NotBlank;
+
+                public record Create%sRequest(@NotBlank String value) {
+                }
+                """.formatted(basePackage, exampleName);
+    }
+
+    private static String updateRequest(String basePackage, String exampleName) {
+        return """
+                package %s.infrastructure.adapters.in.rest.dto;
+
+                import jakarta.validation.constraints.NotBlank;
+
+                public record Update%sRequest(@NotBlank String value) {
+                }
+                """.formatted(basePackage, exampleName);
+    }
+
+    private static String responseDto(String basePackage, String exampleName) {
+        return """
+                package %s.infrastructure.adapters.in.rest.dto;
+
+                import java.time.Instant;
+                import java.util.UUID;
+                import %s.domain.%s;
+
+                public record %sResponse(UUID id, String value, Instant createdAt, Instant updatedAt) {
+
+                    public static %sResponse fromDomain(%s entity) {
+                        return new %sResponse(entity.id(), entity.value(), entity.createdAt(), entity.updatedAt());
+                    }
+                }
+                """.formatted(basePackage, basePackage, exampleName, exampleName, exampleName, exampleName, exampleName);
+    }
+
+    private static String restController(String basePackage, String exampleName, String route) {
+        return "package " + basePackage + ".infrastructure.adapters.in.rest;\n\n"
+                + "import jakarta.validation.Valid;\n"
+                + "import org.springframework.http.HttpStatus;\n"
+                + "import org.springframework.web.bind.annotation.GetMapping;\n"
+                + "import org.springframework.web.bind.annotation.PathVariable;\n"
+                + "import org.springframework.web.bind.annotation.PostMapping;\n"
+                + "import org.springframework.web.bind.annotation.PutMapping;\n"
+                + "import org.springframework.web.bind.annotation.RequestBody;\n"
+                + "import org.springframework.web.bind.annotation.RequestMapping;\n"
+                + "import org.springframework.web.bind.annotation.RequestParam;\n"
+                + "import org.springframework.web.bind.annotation.ResponseStatus;\n"
+                + "import org.springframework.web.bind.annotation.RestController;\n"
+                + "import org.springframework.web.server.ResponseStatusException;\n"
+                + "import java.util.List;\n"
+                + "import java.util.UUID;\n"
+                + "import " + basePackage + ".application.port.in.Create" + exampleName + "Command;\n"
+                + "import " + basePackage + ".application.port.in.Create" + exampleName + "UseCase;\n"
+                + "import " + basePackage + ".application.port.in.Search" + exampleName + "Query;\n"
+                + "import " + basePackage + ".application.port.in.Search" + exampleName + "UseCase;\n"
+                + "import " + basePackage + ".application.port.in.Get" + exampleName + "ByIdUseCase;\n"
+                + "import " + basePackage + ".application.port.in.Update" + exampleName + "Command;\n"
+                + "import " + basePackage + ".application.port.in.Update" + exampleName + "UseCase;\n"
+                + "import " + basePackage + ".domain." + exampleName + ";\n"
+                + "import " + basePackage + ".infrastructure.adapters.in.rest.dto.Create" + exampleName + "Request;\n"
+                + "import " + basePackage + ".infrastructure.adapters.in.rest.dto." + exampleName + "Response;\n"
+                + "import " + basePackage + ".infrastructure.adapters.in.rest.dto.Update" + exampleName + "Request;\n\n"
+                + "@RestController\n"
+                + "@RequestMapping(\"/api/v1/" + route + "\")\n"
+                + "public class " + exampleName + "Controller {\n\n"
+                + "    private final Create" + exampleName + "UseCase createUseCase;\n"
+                + "    private final Update" + exampleName + "UseCase updateUseCase;\n"
+                + "    private final Get" + exampleName + "ByIdUseCase getByIdUseCase;\n"
+                + "    private final Search" + exampleName + "UseCase searchUseCase;\n\n"
+                + "    public " + exampleName + "Controller(\n"
+                + "            Create" + exampleName + "UseCase createUseCase,\n"
+                + "            Update" + exampleName + "UseCase updateUseCase,\n"
+                + "            Get" + exampleName + "ByIdUseCase getByIdUseCase,\n"
+                + "            Search" + exampleName + "UseCase searchUseCase\n"
+                + "    ) {\n"
+                + "        this.createUseCase = createUseCase;\n"
+                + "        this.updateUseCase = updateUseCase;\n"
+                + "        this.getByIdUseCase = getByIdUseCase;\n"
+                + "        this.searchUseCase = searchUseCase;\n"
+                + "    }\n\n"
+                + "    @PostMapping\n"
+                + "    @ResponseStatus(HttpStatus.CREATED)\n"
+                + "    public " + exampleName + "Response create(@Valid @RequestBody Create" + exampleName + "Request request) {\n"
+                + "        " + exampleName + " created = createUseCase.create(new Create" + exampleName + "Command(request.value()));\n"
+                + "        return " + exampleName + "Response.fromDomain(created);\n"
+                + "    }\n\n"
+                + "    @PutMapping(\"/{id}\")\n"
+                + "    public " + exampleName + "Response update(@PathVariable UUID id, @Valid @RequestBody Update" + exampleName + "Request request) {\n"
+                + "        try {\n"
+                + "            " + exampleName + " updated = updateUseCase.update(new Update" + exampleName + "Command(id, request.value()));\n"
+                + "            return " + exampleName + "Response.fromDomain(updated);\n"
+                + "        } catch (IllegalArgumentException exception) {\n"
+                + "            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, exception.getMessage(), exception);\n"
+                + "        } catch (java.util.NoSuchElementException exception) {\n"
+                + "            throw new ResponseStatusException(HttpStatus.NOT_FOUND, exception.getMessage(), exception);\n"
+                + "        }\n"
+                + "    }\n\n"
+                + "    @GetMapping(\"/{id}\")\n"
+                + "    public " + exampleName + "Response getById(@PathVariable UUID id) {\n"
+                + "        return getByIdUseCase.getById(id)\n"
+                + "                .map(" + exampleName + "Response::fromDomain)\n"
+                + "                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, \"" + exampleName + " not found\"));\n"
+                + "    }\n\n"
+                + "    @GetMapping\n"
+                + "    public List<" + exampleName + "Response> find(@RequestParam(required = false) String value) {\n"
+                + "        return searchUseCase.search(new Search" + exampleName + "Query(value)).stream()\n"
+                + "                .map(" + exampleName + "Response::fromDomain)\n"
+                + "                .toList();\n"
+                + "    }\n"
+                + "}\n";
+    }
+
+    private static String appMain(String basePackage, String projectClassName) {
+        return """
+                package %s.bootstrap;
+
+                import org.springframework.boot.SpringApplication;
+                import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+                @SpringBootApplication(scanBasePackages = "%s")
+                public class %sApplication {
+
+                    public static void main(String[] args) {
+                        SpringApplication.run(%sApplication.class, args);
+                    }
+                }
+                """.formatted(basePackage, basePackage, projectClassName, projectClassName);
+    }
+
+    private static String applicationContextTest(String basePackage, String projectClassName) {
+        return """
+                package %s.bootstrap;
+
+                import org.junit.jupiter.api.Test;
+                import org.springframework.boot.test.context.SpringBootTest;
+
+                @SpringBootTest(classes = %sApplication.class)
+                class %sApplicationTests {
+
+                    @Test
+                    void contextLoads() {
+                    }
+                }
+                """.formatted(basePackage, projectClassName, projectClassName);
+    }
+
+    private static String applicationServiceTest(String basePackage, String exampleName) {
+        return """
+                package %s.application.service;
+
+                import org.junit.jupiter.api.Test;
+                import java.util.List;
+                import static org.assertj.core.api.Assertions.assertThat;
+                import %s.application.port.in.Create%sCommand;
+                import %s.application.port.in.Search%sQuery;
+                import %s.application.port.in.Update%sCommand;
+                import %s.infrastructure.adapters.out.memory.InMemory%sRepository;
+                import %s.domain.%s;
+
+                class CreateAndUpdate%sServiceTest {
+
+                    @Test
+                    void shouldCreateUpdateAndFilterEntities() {
+                        InMemory%sRepository repository = new InMemory%sRepository();
+                        Create%sService createService = new Create%sService(repository);
+                        Update%sService updateService = new Update%sService(repository);
+                        Get%sByIdService getByIdService = new Get%sByIdService(repository);
+                        Search%sService searchService = new Search%sService(repository);
+
+                        %s created = createService.create(new Create%sCommand("Hola"));
+                        %s updated = updateService.update(new Update%sCommand(created.id(), "Hola Mundo"));
+                        List<%s> filtered = searchService.search(new Search%sQuery("mundo"));
+
+                        assertThat(getByIdService.getById(created.id())).contains(updated);
+                        assertThat(filtered).containsExactly(updated);
+                        assertThat(updated.updatedAt()).isAfterOrEqualTo(updated.createdAt());
+                    }
+                }
+                """.formatted(
+                basePackage,
+                basePackage, exampleName,
+                basePackage, exampleName,
+                basePackage, exampleName,
+                basePackage, exampleName,
+                basePackage, exampleName,
+                exampleName,
+                exampleName,
+                exampleName, exampleName,
+                exampleName, exampleName,
+                exampleName, exampleName,
+                exampleName, exampleName,
+                exampleName, exampleName,
+                exampleName, exampleName,
+                exampleName,
+                exampleName,
+                exampleName, exampleName,
+                exampleName, exampleName,
+                exampleName, exampleName);
+    }
+
+    private static String controllerTest(String basePackage, String exampleName, String projectClassName, String route) {
+        return """
+                package %s.infrastructure.adapters.in.rest;
+
+                import com.fasterxml.jackson.databind.JsonNode;
+                import com.fasterxml.jackson.databind.ObjectMapper;
+                import org.junit.jupiter.api.Test;
+                import org.springframework.beans.factory.annotation.Autowired;
+                import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+                import org.springframework.boot.test.context.SpringBootTest;
+                import org.springframework.http.MediaType;
+                import org.springframework.test.web.servlet.MockMvc;
+                import %s.bootstrap.%sApplication;
+
+                import static org.assertj.core.api.Assertions.assertThat;
+                import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+                import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+                import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+                import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+                import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+                @SpringBootTest(classes = %sApplication.class)
+                @AutoConfigureMockMvc
+                class %sControllerTest {
+
+                    @Autowired
+                    private MockMvc mockMvc;
+
+                    @Autowired
+                    private ObjectMapper objectMapper;
+
+                    @Test
+                    void shouldExecuteCrudFlow() throws Exception {
+                        String createResponse = mockMvc.perform(post("/api/v1/%s")
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content("{\\"value\\":\\"Hola\\"}"))
+                                .andExpect(status().isCreated())
+                                .andExpect(jsonPath("$.value").value("Hola"))
+                                .andReturn()
+                                .getResponse()
+                                .getContentAsString();
+
+                        JsonNode createdJson = objectMapper.readTree(createResponse);
+                        String id = createdJson.get("id").asText();
+
+                        mockMvc.perform(get("/api/v1/%s/{id}", id))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.id").value(id))
+                                .andExpect(jsonPath("$.value").value("Hola"));
+
+                        mockMvc.perform(get("/api/v1/%s").param("value", "hol"))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$[0].id").value(id));
+
+                        String updateResponse = mockMvc.perform(put("/api/v1/%s/{id}", id)
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content("{\\"value\\":\\"Hola Mundo\\"}"))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.value").value("Hola Mundo"))
+                                .andReturn()
+                                .getResponse()
+                                .getContentAsString();
+
+                        JsonNode updatedJson = objectMapper.readTree(updateResponse);
+                        assertThat(updatedJson.get("updatedAt").asText()).isNotBlank();
+                    }
+
+                    @Test
+                    void shouldRejectBlankValueOnCreate() throws Exception {
+                        mockMvc.perform(post("/api/v1/%s")
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content("{\\"value\\":\\"\\"}"))
+                                .andExpect(status().isBadRequest());
+                    }
+
+                    @Test
+                    void shouldReturnNotFoundForMissingId() throws Exception {
+                        mockMvc.perform(get("/api/v1/%s/{id}", "6f4f0699-b65b-4f17-a4bf-111111111111"))
+                                .andExpect(status().isNotFound());
+                    }
+                }
+                """.formatted(basePackage, basePackage, projectClassName, projectClassName, exampleName, route, route, route, route, route, route);
     }
 }

@@ -1,31 +1,25 @@
 # hex project generator
 
-Mini generador de proyectos **Java + Spring Boot** con **arquitectura hexagonal** (puertos y adaptadores). Genera un esqueleto listo para arrancar con un endpoint y una clase de ejemplo.
+Mini generador de proyectos Java + Spring Boot con arquitectura hexagonal. Genera un scaffold listo para arrancar con caso de uso, DTOs REST, tests y archivos base de proyecto.
 
 ---
 
-## 🚀 Requisitos
+## Requisitos
 
-* **Java 21** (`java -version`)
-* **Maven 3.6.3+** (`mvn -v`)
+- Java 21
+- Maven 3.6.3+
 
 ---
 
-## 🧭 Uso
+## Uso sencillo
 
-### Opción 0) Editar una clase y arrancar
-
-Edita esta clase:
-
-`src/main/java/com/ignacioaris/hexprojectgenerator/LocalGeneratorPreset.java`
-
-Y después ejecuta:
+Edita [LocalGeneratorPreset.java](C:\Users\Ignacio\IdeaProjects\hexprojectgenerator\src\main\java\com\ignacioaris\hexprojectgenerator\LocalGeneratorPreset.java) y luego ejecuta:
 
 ```powershell
-mvn spring-boot:run
+.\mvnw.cmd spring-boot:run
 ```
 
-Ejemplo de configuración:
+Valores configurables:
 
 ```java
 public static final boolean ENABLED = true;
@@ -33,151 +27,65 @@ public static final String PROJECT = "DemoHex";
 public static final String GROUP_ID = "com.ignacio.demo";
 public static final String ARTIFACT_ID = "";
 public static final String EXAMPLE = "Greeting";
+public static final String OUTPUT_DIR = "target/generated-sources/hex";
 ```
 
-Si `ARTIFACT_ID` está vacío, se deriva automáticamente desde `PROJECT`.
+Si `ARTIFACT_ID` está vacío, se deriva desde `PROJECT`.
 
-### Opción A) Ejecutando el JAR
+---
+
+## Uso por Maven con argumentos
 
 ```powershell
-mvn -q -DskipTests clean package
-java -jar .\target\hexprojectgenerator-0.0.1-SNAPSHOT.jar --project=CreatorService --groupId=com.influtrack --example=Greeting
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.arguments=--project=CreatorService --groupId=com.influtrack --example=Greeting --output=C:\Users\Ignacio\IdeaProjects"
 ```
 
-### Opción B) Ejecutándolo desde Maven (Spring Boot)
+También puedes empaquetar y ejecutar el JAR:
 
 ```powershell
-mvn -q spring-boot:run -Dspring-boot.run.arguments="--project=CreatorService --groupId=com.influtrack --example=Greeting"
-```
-
-> **PowerShell**: pasa los argumentos en una sola cadena entre comillas después de `-Dspring-boot.run.arguments`.
-
----
-
-## 🔧 Parámetros
-
-Los argumentos se pasan en formato `--clave=valor`.
-
-| Parámetro      | Alias | Requerido | Por defecto                               | Descripción                                                                                                                |
-| -------------- | ----: | :-------: | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `--project`    |  `-p` |     ✅     | —                                         | Nombre del proyecto base. Se usa para el *display name* y como input para derivar el `artifactId` si no se pasa explícito. |
-| `--groupId`    |  `-g` |     ❌     | `com.example`                             | GroupId Maven y base del package generado.                                                                                 |
-| `--artifactId` |  `-a` |     ❌     | derivado de `--project` en **kebab-case** | Nombre del artefacto/carpeta generada.                                                                                     |
-| `--example`    |  `-e` |     ❌     | `Example`                                 | Nombre (UpperCamelCase) de la **entidad de ejemplo** y del caso de uso (`Create<Example>`).                                |
-
-**Ejemplos válidos**
-
-```bash
---project=CreatorService --groupId=com.influtrack --example=Greeting
---project=Metrics API --groupId=io.github.aris033 --artifactId=metrics-api --example=Metric
+.\mvnw.cmd -q -DskipTests clean package
+java -jar .\target\hexprojectgenerator-0.0.1-SNAPSHOT.jar --project=CreatorService --groupId=com.influtrack --example=Greeting --output=C:\Users\Ignacio\IdeaProjects
 ```
 
 ---
 
-## 📦 Carpeta de salida
+## Parámetros
 
-Se genera dentro del propio build para facilitar *copy/paste*:
-
-```
-./target/generated-sources/hex/<artifactId>/
-```
-
-Copia esta carpeta fuera de `target/` (por ejemplo, a tu workspace) para convertirla en un repo independiente.
+- `--project`: obligatorio.
+- `--groupId`: opcional, por defecto `com.example`.
+- `--artifactId`: opcional; si no se indica, se deriva en kebab-case.
+- `--example`: opcional, por defecto `Example`.
+- `--output`: opcional; carpeta base de salida. Si no se indica, usa `target/generated-sources/hex`.
 
 ---
 
-## 🧱 Estructura generada (arquitectura hexagonal)
+## Qué genera
 
-> Ejemplo con `groupId=com.influtrack`, `artifactId=creator-service`, `example=Greeting`.
+- `domain` con entidad de ejemplo.
+- `application` con comando, puerto de entrada, puerto de salida y servicio.
+- `infrastructure` con controlador REST, DTOs y repositorio en memoria.
+- `bootstrap` con la clase principal de Spring Boot.
+- Tests de contexto, aplicación y controlador.
+- `.editorconfig`, `Dockerfile`, `README.md`, `pom.xml` y `application.yml`.
 
-```
-creator-service/
-├─ pom.xml
-├─ README.md
-├─ src/
-│  ├─ main/
-│  │  ├─ java/com/influtrack/creator/
-│  │  │  ├─ domain/
-│  │  │  │  └─ Greeting.java                # Entidad de dominio (record)
-│  │  │  ├─ application/
-│  │  │  │  ├─ port/
-│  │  │  │  │  ├─ in/CreateGreetingUseCase.java
-│  │  │  │  │  └─ out/GreetingRepository.java
-│  │  │  │  └─ service/CreateGreetingService.java
-│  │  │  └─ infrastructure/
-│  │  │     ├─ adapters/
-│  │  │     │  ├─ in/rest/GreetingController.java   # Entrada (REST)
-│  │  │     │  └─ out/memory/InMemoryGreetingRepository.java # Salida (persistencia)
-│  │  │     └─ ...
-│  │  └─ resources/
-│  │     └─ application.yml
-│  └─ test/java/com/influtrack/creator/SmokeTest.java
-└─ .gitignore
-```
+El endpoint generado ahora es de este estilo:
 
-### Capas
+```http
+POST /api/v1/greeting
+Content-Type: application/json
 
-* **domain/**: entidades y reglas de negocio puras.
-* **application/**: casos de uso y **puertos** (`port/in`, `port/out`).
-* **infrastructure/**: adaptadores a tecnología (REST, persistencia, etc.).
-* **bootstrap**: clase `…Application` de Spring Boot.
-
----
-
-## 🌐 Endpoint de ejemplo
-
-Se genera un controlador REST de ejemplo:
-
-```
-GET /api/v1/<example-lower>/create?value=Hola
-```
-
-Con `example=Greeting`:
-
-```
-GET /api/v1/greeting/create?value=Hola
-```
-
-Respuesta: JSON con el valor y la fecha de creación.
-
----
-
-## 📝 README del proyecto generado
-
-Cada proyecto generado incluye su propio `README.md` con instrucciones para ejecutarlo:
-
-```bash
-cd <artifactId>
-mvn spring-boot:run
-# En otra terminal:
-curl "http://localhost:8080/api/v1/<example>/create?value=Hola"
+{
+  "value": "Hola"
+}
 ```
 
 ---
 
-## 🧩 Convenciones de nombres
+## Mejoras incluidas
 
-* `artifactId` por defecto se deriva de `--project` en **kebab-case** (p. ej., `Creator Service` → `creator-service`).
-* `package base` = `<groupId>.<artifactId-en-puntos>` (ej., `com.influtrack.creator`).
-* `example` debe ir en **UpperCamelCase** (ej., `Greeting`, `Metric`).
+- Preserva mejor nombres tipo `DemoHex` o `CreatorService`.
+- Usa rutas REST en kebab-case.
+- Genera DTOs para no exponer dominio directamente.
+- Valida mejor `groupId`, `artifactId` y entradas básicas.
+- Permite sacar el proyecto directamente fuera de `target`.
 
----
-
-## ❗ Problemas comunes
-
-* **PowerShell**: error "Falta una expresión después del operador unario '--'" → ejecuta el **JAR** con `java -jar ... --project=...` o usa `-Dspring-boot.run.arguments="..."`.
-* **Compilación con Java 17**: si ves `release version 21 not supported`, ajusta `JAVA_HOME` y `PATH` para que Maven use JDK 21 (`mvn -v`).
-
----
-
-## 🗺️ Roadmap (ideas)
-
-* ZIP opcional del esqueleto en `target/<artifactId>.zip`.
-* Adaptador de persistencia JPA opcional (perfil dev/memory vs prod/jpa).
-* Esqueletos multi-módulo (domain/application/infrastructure/app).
-
----
-
-## 📄 Licencia
-
-MIT (o la que prefieras).
